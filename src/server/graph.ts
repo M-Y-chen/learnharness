@@ -12,6 +12,8 @@ import {
 import { extractionStatuses } from "../agent/subagents/extraction.ts";
 import { stores } from "./stores.ts";
 import { callCost } from "./pricing.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 /**
  * Server-side graph entry for the home view (GET /api/graph). A PURE READ:
@@ -104,20 +106,20 @@ export type NodeDeleteOutcome =
  *     existingIds guard) — no dangling edges, no resurrection.
  */
 export function deleteGraphNode(nodeId: string): NodeDeleteOutcome {
+	const locale = currentUiLocale();
 	if (extractionStatuses().length > 0) {
 		return {
 			ok: false,
 			status: 409,
 			code: "extraction_running",
-			error: "An extraction is running — try again when it finishes",
+			error: translate(locale, "An extraction is running — try again when it finishes"),
 		};
 	}
 	// THE SYNC BLOCK — no awaits below (the doc above): the gate and the
 	// rewrite are one atomic stretch of the event loop.
 	const stats = deleteNodeTraces(stores.graphStore, nodeId);
 	if (stats === null) {
-		return { ok: false, status: 404, code: "not_found", error: "No such node" };
+		return { ok: false, status: 404, code: "not_found", error: translate(locale, "No such node") };
 	}
 	return { ok: true, stats, graphRevision: graphRevision() };
 }
-

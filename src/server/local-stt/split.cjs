@@ -37,4 +37,11 @@ function pcm16ToFloat32(pcm) {
 	return out;
 }
 
-module.exports = { splitAtQuietPoints, pcm16ToFloat32 };
+/** SenseVoice emits rich-transcription tags such as <|zh|>, <|NEUTRAL|>,
+ * <|Speech|> and <|woitn|>. Keep only the spoken text; the app does not
+ * surface language/emotion/event metadata from dictation. */
+function stripSenseVoiceTags(text) {
+	return String(text).replace(/<\|[^<>]*\|>/g, "").replace(/\s+/g, " ").trim();
+}
+
+module.exports = { splitAtQuietPoints, pcm16ToFloat32, stripSenseVoiceTags };

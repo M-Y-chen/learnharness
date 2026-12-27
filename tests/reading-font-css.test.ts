@@ -33,8 +33,8 @@ it("reading utilities consume the live appearance variable, not a baked Source S
 		assert.equal(rules(selector).length, 1, selector);
 		assert.match(rules(selector)[0]!, /font-family:\s*var\(--font-prose\);/);
 	}
-	assert.match(css, /--font-prose:\s*var\(--font-sans3\), ui-sans-serif, system-ui, sans-serif;/,
-		"reset/unset retains the bundled default and its fallback stack");
+	assert.match(css, /--font-prose:\s*var\(--font-sans3\), "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif;/,
+		"reset/unset retains the bundled default, its CJK fallbacks and the generic fallback stack");
 });
 
 it("no compiled font-family declaration bypasses the reading setting via the loading-face variable", () => {
@@ -43,11 +43,11 @@ it("no compiled font-family declaration bypasses the reading setting via the loa
 
 it("mono chrome/code and the independent serif title remain separate font contracts", () => {
 	for (const selector of [".font-ui", ".font-mono"]) {
-		assert.match(rules(selector)[0]!, /font-family:\s*var\(--font-jetbrains\), ui-monospace, SFMono-Regular, monospace;/);
+		assert.match(rules(selector)[0]!, /font-family:\s*var\(--font-jetbrains\), "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", ui-monospace, SFMono-Regular, monospace;/);
 	}
 	assert.match(rules("body")[0]!, /font-family:\s*var\(--font-ui\);/);
 	assert.match(rules(".font-title").join("\n"), /font-family:\s*var\(--font-title\);/);
-	assert.match(css, /--font-title:\s*"lh-cmu", serif;/);
+	assert.match(css, /--font-title:\s*"lh-cmu", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;/);
 });
 
 it("reading-family repair does not change reading/input size, leading, or title weight", () => {

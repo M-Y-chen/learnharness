@@ -20,10 +20,13 @@
  * healthy. The dock's chips + graph refetch track progress live through
  * /api/graph/status, as with session runs.
  */
-import { convertPdf, extraction, joinPages, NotesImportError, sourceDirectory } from "@/src/server";
+import { convertPdf, currentUiLocale, extraction, joinPages, NotesImportError, sourceDirectory } from "@/src/server";
 import { IMPORT_EXTENSIONS, MAX_IMPORT_BODY_BYTES, MAX_IMPORT_BYTES, UNSUPPORTED_TYPE_MESSAGE, validNotesPath } from "@/lib/notes-import-limits.ts";
 import { FormBodyLimitError, readBoundedFormData } from "@/lib/bounded-form-data.ts";
+import { translate, translateKnown } from "@/lib/i18n/translate.ts";
+import type { Locale } from "@/lib/i18n/locale.ts";
 import {
+	AUTH_PROVIDER_KEYS,
 	emit,
 	ModelsNotConfiguredError,
 	PROVIDER_KEY_MISSING_CODE,
@@ -57,57 +60,68 @@ const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
 
 type NotesFile = { kind: "notes"; text: string; notice?: string } | { kind: "refused"; error: string };
 
+/** Localize a provider-key refusal envelope for display; unknown providers fall back to the English wording. */
+function providerKeyError(error: string, provider: string, locale: Locale): string {
+	const label = AUTH_PROVIDER_KEYS.find((entry) => entry.id === provider)?.label;
+	if (label && error.startsWith(`No ${label} `)) {
+		return translate(locale, "No {provider} key is set — add one in Settings → Providers", { provider: label });
+	}
+	return translateKnown(locale, error);
+}
+
 /** A PDF becomes page-marked Markdown; any other accepted file is read as text. */
-async function readNotesFile(file: File): Promise<NotesFile> {
-	if (!IMPORT_EXTENSIONS.test(file.name)) return { kind: "refused", error: UNSUPPORTED_TYPE_MESSAGE };
+async function readNotesFile(file: File, locale: Locale = "en"): Promise<NotesFile> {
+	if (!IMPORT_EXTENSIONS.test(file.name)) return { kind: "refused", error: translateKnown(locale, UNSUPPORTED_TYPE_MESSAGE) };
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	if (!PDF_MAGIC.every((byte, i) => bytes[i] === byte)) {
-		if (bytes.subarray(0, 8192).includes(0)) return { kind: "refused", error: "This file isn't plain text." };
+		if (bytes.subarray(0, 8192).includes(0)) return { kind: "refused", error: translate(locale, "This file isn't plain text.") };
 		return { kind: "notes", text: new TextDecoder().decode(bytes) };
 	}
 	const pdf = await convertPdf(bytes, MAX_PDF_PAGES);
 	switch (pdf.kind) {
 		case "unreadable":
-			return { kind: "refused", error: "Could not open this PDF." };
+			return { kind: "refused", error: translate(locale, "Could not open this PDF.") };
 		case "too-long":
-			return { kind: "refused", error: "Too long. Max 1,000 pages." };
+			return { kind: "refused", error: translate(locale, "Too long. Max 1,000 pages.") };
 		case "converted": {
 			const text = joinPages(pdf.pages);
-			if (!text) return { kind: "refused", error: "OCR not supported yet." };
+			if (!text) return { kind: "refused", error: translate(locale, "OCR not supported yet.") };
 			const skipped = pdf.pages.filter((page) => page.kind === "image-only").length;
-			const omission = skipped > 0 ? ` Skipped ${skipped} image-only ${skipped === 1 ? "page" : "pages"}; OCR is not supported.` : "";
-			return { kind: "notes", text, notice: `Scanned pages may have errors.${omission}` };
+			const pageWord = skipped === 1 ? translate(locale, "page") : translate(locale, "pages");
+			const omission = skipped > 0 ? ` ${translate(locale, "Skipped {count} image-only {page}; OCR is not supported.", { count: skipped, page: pageWord })}` : "";
+			return { kind: "notes", text, notice: `${translate(locale, "Scanned pages may have errors.")}${omission}` };
 		}
 	}
 }
 
 export async function POST(request: Request) {
+	const locale = currentUiLocale();
 	let form: FormData;
 	try {
 		form = await readBoundedFormData(request, MAX_IMPORT_BODY_BYTES);
 	} catch (err) {
 		const oversized = err instanceof FormBodyLimitError;
 		return Response.json({ results: [] as ImportResult[], error: oversized
-			? "Import request is too large. Select fewer files."
-			: "Could not read the upload. It may be incomplete; please select the files again." }, { status: oversized ? 413 : 400 });
+			? translate(locale, "Import request is too large. Select fewer files.")
+			: translate(locale, "Could not read the upload. It may be incomplete; please select the files again.") }, { status: oversized ? 413 : 400 });
 	}
 	const files = form.getAll("files").filter((f): f is File => f instanceof File);
 	if (files.reduce((total, file) => total + file.size, 0) > MAX_IMPORT_BYTES) {
-		return Response.json({ results: [] as ImportResult[], error: "Too big. Max 25 MB." }, { status: 413 });
+		return Response.json({ results: [] as ImportResult[], error: translate(locale, "Too big. Max 25 MB.") }, { status: 413 });
 	}
 	if (files.length === 0) {
-		return Response.json({ results: [] as ImportResult[], error: "no files" }, { status: 400 });
+		return Response.json({ results: [] as ImportResult[], error: translate(locale, "no files") }, { status: 400 });
 	}
 
 	// PR198: folder-relative identity, matched to either browser filename form.
 	// Validate every path before conversions, metadata writes, or model calls.
 	const suppliedPaths = form.getAll("paths");
 	if (suppliedPaths.length > 0 && (suppliedPaths.length !== files.length || suppliedPaths.some((p) => typeof p !== "string"))) {
-		return Response.json({ results: [], error: "Invalid import paths" }, { status: 400 });
+		return Response.json({ results: [], error: translate(locale, "Invalid import paths") }, { status: 400 });
 	}
 	const paths = suppliedPaths.length > 0 ? suppliedPaths as string[] : files.map((f) => f.name);
 	if (files.some((file, i) => !validNotesPath(paths[i]!, file.name))) {
-		return Response.json({ results: [], error: "Import contains an unsafe or mismatched relative path" }, { status: 400 });
+		return Response.json({ results: [], error: translate(locale, "Import contains an unsafe or mismatched relative path") }, { status: 400 });
 	}
 	const results: ImportResult[] = [];
 	const queue = files.map((file, requestIndex) => ({ file, requestIndex, filePath: paths[requestIndex]! }));
@@ -117,7 +131,7 @@ export async function POST(request: Request) {
 			if (!next) return;
 			const { file, requestIndex, filePath } = next;
 			try {
-				const notes = await readNotesFile(file);
+				const notes = await readNotesFile(file, locale);
 				if (notes.kind === "refused") {
 					results.push({ filePath, requestIndex, outcome: "failed", ok: false, error: notes.error });
 					continue;
@@ -126,10 +140,10 @@ export async function POST(request: Request) {
 				results.push({ filePath, requestIndex, outcome: "completed", ok: true, stats, ...(notes.notice ? { notice: notes.notice } : {}) });
 			} catch (err) {
 				if (err instanceof ModelsNotConfiguredError) {
-					results.push({ filePath, ok: false, requestIndex, outcome: "failed", error: err.envelope.error,
+					results.push({ filePath, ok: false, requestIndex, outcome: "failed", error: translate(locale, "No model configured — set up your models first"),
 						code: "models_not_configured", missing: err.envelope.missing });
 				} else if (err instanceof ProviderKeyMissingError) {
-					results.push({ filePath, ok: false, requestIndex, outcome: "failed", error: err.envelope.error,
+					results.push({ filePath, ok: false, requestIndex, outcome: "failed", error: providerKeyError(err.envelope.error, err.envelope.provider, locale),
 						code: PROVIDER_KEY_MISSING_CODE, provider: err.envelope.provider, slots: err.envelope.slots });
 				} else {
 					results.push({ filePath, requestIndex, ok: false,

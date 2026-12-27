@@ -12,6 +12,9 @@ import { normalizePluginIcon, preparePluginShortcut, copyPluginSubmissionTarget,
 import { orderSubmissionInterceptors, type SubmissionInterceptorRegistration } from "./plugin-submission-runner.ts";
 import { bindPluginContentScope } from "./plugin-content-scope";
 import { findCurrentSurfaceBoundary, findSurfaceBoundary, type SurfaceBoundary } from "./plugin-surface-targets";
+import { translate } from "@/lib/i18n/translate.ts";
+import type { Locale } from "@/lib/i18n/locale.ts";
+import { pluginDisplayName, pluginTranslator } from "./plugin-display";
 
 export type PluginMount = (container: HTMLElement, signal: AbortSignal) => ReturnType<PluginView["mount"]>;
 export interface PluginRendererRegistration<T> {
@@ -176,6 +179,9 @@ export interface PluginHost {
 	/** Exclusive claims supplied by the actual host UI, not backend tool lists. */
 	reservedCodeBlockLanguages?: readonly string[];
 	reservedToolNames?: readonly string[];
+	/** Active UI locale handed to plugin activations; defaults to "en" (tests,
+	 * embedded hosts) so plugin English output stays unchanged. */
+	locale?: Locale;
 	fetch: typeof fetch;
 	importModule(url: string): Promise<PluginFrontendModule>;
 	pathname(): string;
@@ -196,11 +202,11 @@ export function pluginViewPath(pluginId: string, viewId: string): string {
 export function pluginAssetUrl(info: PluginInfo, path: string): string {
 	return `/api/plugins/${encodeURIComponent(info.id)}/assets/${encodeURIComponent(path)}?revision=${encodeURIComponent(info.revision)}`;
 }
-function message(error: unknown, fallback = "Unknown plugin error"): string {
+function message(error: unknown, fallback?: string, locale: Locale = "en"): string {
 	try {
 		const detail = error instanceof Error ? error.message : String(error);
-		return typeof detail === "string" ? detail : fallback;
-	} catch { return fallback; }
+		return typeof detail === "string" ? detail : fallback ?? translate(locale, "Unknown plugin error");
+	} catch { return fallback ?? translate(locale, "Unknown plugin error"); }
 }
 
 function copyTranscriptEntry({ id, sessionId, kind, author, streaming }: PluginTranscriptEntry): PluginTranscriptEntry {
@@ -312,7 +318,7 @@ export class PluginFrontendManager {
 	}
 	private report(life: Lifecycle, error: unknown) {
 		if (!this.current(life)) return;
-		life.error = message(error);
+		life.error = message(error, undefined, this.host.locale ?? "en");
 		this.publish();
 	}
 	private registerSavedRenderer<T extends { id: string }>(life: Lifecycle, entries: Map<string, SavedRendererRegistration<T>>, renderer: T, failure?: { error: unknown }): () => void {
@@ -321,9 +327,10 @@ export class PluginFrontendManager {
 		const isCurrent = () => this.current(life) && entries.get(renderer.id) === registration;
 		const report = (error: unknown) => {
 			if (!isCurrent()) return;
-			const detail = message(error, "");
+			const locale = this.host.locale ?? "en";
+			const detail = message(error, "", locale);
 			// Error coercion can itself unregister this renderer.
-			if (isCurrent()) this.report(life, detail.trim() ? `Badge formatter failed: ${detail}` : "Badge formatter failed.");
+			if (isCurrent()) this.report(life, detail.trim() ? translate(locale, "Badge formatter failed: {detail}", { detail }) : translate(locale, "Badge formatter failed."));
 		};
 		const registration: SavedRendererRegistration<T> = Object.freeze({ pluginId: life.id, renderer, isCurrent, report });
 		entries.set(renderer.id, registration);
@@ -336,7 +343,7 @@ export class PluginFrontendManager {
 			// but an old orphan must not overwrite a newer active generation.
 			const current = this.lives.get(life.id);
 			if (this.disposed || (current && current !== life && current.phase !== "loading")) return;
-			this.cleanupErrors.set(life.id, message(error)); this.publish();
+			this.cleanupErrors.set(life.id, message(error, undefined, this.host.locale ?? "en")); this.publish();
 		};
 		try { this.track(life, Promise.resolve(cleanup()).catch(failed)); }
 		catch (error) { failed(error); }
@@ -386,7 +393,7 @@ export class PluginFrontendManager {
 	private async json(url: string, init?: RequestInit): Promise<unknown> {
 		const response = await this.host.fetch(url, init);
 		const body = await response.json();
-		if (!response.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${response.status})`);
+		if (!response.ok) throw new Error((body as { error?: string }).error ?? translate(this.host.locale ?? "en", "Request failed ({status})", { status: response.status }));
 		return body;
 	}
 	private fenceCommunity(confirmed = false) {
@@ -416,7 +423,7 @@ export class PluginFrontendManager {
 			this.reconcile(body.communityEnabled === false ? body.plugins.map(info => info.origin === "community" ? { ...info, enabled: false } : info) : body.plugins);
 			this.publish({ directory: body.directory, conflicts: body.conflicts ?? [], communityEnabled: body.communityEnabled === true, communityModeError: body.communityModeError, catalogUninstallableIds: body.catalogUninstallableIds ?? [], loading: false, ...(clearError ? { error: undefined } : {}) });
 		} catch (error) {
-			if (generation === this.requestGeneration) this.publish({ loading: false, error: message(error) });
+			if (generation === this.requestGeneration) this.publish({ loading: false, error: message(error, undefined, this.host.locale ?? "en") });
 		}
 	}
 	/** Also the test seam for server-truth lifecycle transitions. */
@@ -551,6 +558,11 @@ export class PluginFrontendManager {
 		let ui: import("@/src/core/plugin-ui").PluginUi | undefined;
 		const context: PluginFrontendContext = {
 			manifest, signal: life.controller.signal,
+			// Localized-fork additions: the activation's locale plus a host-catalog
+			// translator. Both are optional in the public contract; older/omitted
+			// hosts leave built-in plugins on their original English.
+			locale: this.host.locale ?? "en",
+			t: pluginTranslator(this.host.locale ?? "en"),
 			cleanup: cleanup => { this.addCleanup(life, cleanup); },
 			registerView: view => register(life.views, view, "mount"),
 			registerRecordView: view => {
@@ -580,7 +592,7 @@ export class PluginFrontendManager {
 						const off = this.mount(life.id, (child, signal) => {
 							if (!current() || signal.aborted) return;
 							const context = readContext(signal);
-							if (!context) throw new Error("Side panel view is no longer available");
+				if (!context) throw new Error(translate(this.host.locale ?? "en", "Side panel view is no longer available"));
 							return mount(child, context);
 						}, container, onError);
 						return off;
@@ -590,7 +602,7 @@ export class PluginFrontendManager {
 				return {
 					open: target => {
 						if (!current()) return inert;
-						if (!this.host.openRegisteredSidePanel) throw new Error("Registered side panel host is unavailable");
+				if (!this.host.openRegisteredSidePanel) throw new Error(translate(this.host.locale ?? "en", "Registered side panel host is unavailable"));
 						return this.host.openRegisteredSidePanel(source, target);
 					},
 					dispose: () => {
@@ -619,7 +631,7 @@ export class PluginFrontendManager {
 					mount: (container, readContext, onError) => this.mount(info.id, (child, signal) => {
 						if (source.signal.aborted) return;
 						const context = readContext(signal);
-						if (!context) throw new Error("Page window view is no longer available");
+				if (!context) throw new Error(translate(this.host.locale ?? "en", "Page window view is no longer available"));
 						return mount.call(window, child, context);
 					}, container, onError),
 				} satisfies RegisteredPageWindowSource);
@@ -628,12 +640,12 @@ export class PluginFrontendManager {
 				return Object.freeze({
 					open: (target?: PluginSurfaceTarget) => {
 						if (!current()) return inert;
-						if (!this.host.openRegisteredPageWindow) throw new Error("No page window host is available");
+				if (!this.host.openRegisteredPageWindow) throw new Error(translate(this.host.locale ?? "en", "No page window host is available"));
 						return this.host.openRegisteredPageWindow(source, target);
 					},
 					close: (target?: PluginSurfaceTarget) => {
 						if (!current()) return;
-						if (!this.host.closeRegisteredPageWindow) throw new Error("No page window host is available");
+				if (!this.host.closeRegisteredPageWindow) throw new Error(translate(this.host.locale ?? "en", "No page window host is available"));
 						this.host.closeRegisteredPageWindow(source, target);
 					},
 					dispose: () => {
@@ -719,7 +731,7 @@ export class PluginFrontendManager {
 				const controller = new AbortController();
 				const abort = () => controller.abort();
 				life.controller.signal.addEventListener("abort", abort, { once: true });
-				const registration: SubmissionInterceptorRegistration = Object.freeze({ pluginId: life.id, pluginName: manifest.name, interceptor, signal: controller.signal,
+				const registration: SubmissionInterceptorRegistration = Object.freeze({ pluginId: life.id, pluginName: pluginDisplayName(info, this.host.locale ?? "en"), interceptor, signal: controller.signal,
 					isCurrent: () => this.current(life) && life.submissionInterceptors.get(interceptor.id) === registration,
 					report: (error: unknown) => this.report(life, error),
 				});
@@ -732,7 +744,7 @@ export class PluginFrontendManager {
 			},
 			get ui() {
 				if (!ui) {
-					if (!thisManager.host.createUi) throw new Error("Plugin UI host is unavailable");
+					if (!thisManager.host.createUi) throw new Error(translate(thisManager.host.locale ?? "en", "Plugin UI host is unavailable"));
 					ui = thisManager.host.createUi({ signal: life.controller.signal, pluginId: life.id, onError: error => thisManager.report(life, error) });
 				}
 				return ui;
@@ -787,19 +799,19 @@ export class PluginFrontendManager {
 			},
 			registerSettings,
 			call: async <T>(operation: string, input?: unknown) => {
-				if (!this.current(life)) throw new Error("Plugin is no longer active");
+				if (!this.current(life)) throw new Error(translate(this.host.locale ?? "en", "Plugin is no longer active"));
 				const body = await this.json(`/api/plugins/${encodeURIComponent(info.id)}/call`, {
 					method: "POST", headers: { "content-type": "application/json" },
 					body: JSON.stringify({ operation, ...(input === undefined ? {} : { input }) }), signal: life.controller.signal,
 				}) as { result: T };
-				if (!this.current(life)) throw new Error("Plugin is no longer active");
+				if (!this.current(life)) throw new Error(translate(this.host.locale ?? "en", "Plugin is no longer active"));
 				return body.result;
 			},
 			documents: {
 				toMarkdown: async (file, options) => {
 					const signal = options?.signal ? AbortSignal.any([life.controller.signal, options.signal]) : life.controller.signal;
 					const requireCurrent = () => {
-						if (!this.current(life)) throw new Error("Plugin is no longer active");
+						if (!this.current(life)) throw new Error(translate(this.host.locale ?? "en", "Plugin is no longer active"));
 						signal.throwIfAborted();
 					};
 					requireCurrent();
@@ -827,11 +839,11 @@ export class PluginFrontendManager {
 		};
 		try {
 			if (manifest.styles && this.host.style) {
-				this.addCleanup(life, this.host.style(pluginAssetUrl(info, manifest.styles), () => this.report(life, new Error("Plugin stylesheet could not be loaded"))));
+				this.addCleanup(life, this.host.style(pluginAssetUrl(info, manifest.styles), () => this.report(life, new Error(translate(this.host.locale ?? "en", "Plugin stylesheet could not be loaded")))));
 			}
 			const frontend = await this.host.importModule(pluginAssetUrl(info, manifest.main!));
 			if (!this.current(life)) return;
-			if (typeof frontend.activate !== "function") throw new Error("Plugin frontend must export activate(context)");
+			if (typeof frontend.activate !== "function") throw new Error(translate(this.host.locale ?? "en", "Plugin frontend must export activate(context)"));
 			const cleanup = await frontend.activate(context);
 			if (typeof cleanup === "function") this.addCleanup(life, cleanup);
 			if (!this.current(life)) return;
@@ -846,7 +858,7 @@ export class PluginFrontendManager {
 			// A failed activation is not retried on every SSE/refetch. Keep an
 			// inert error generation until explicitly disabled or revised.
 			this.stop(life);
-			life.phase = "error"; life.error = message(error);
+			life.phase = "error"; life.error = message(error, undefined, this.host.locale ?? "en");
 			this.lives.set(life.id, life); this.publish();
 		}
 	}
@@ -863,7 +875,7 @@ export class PluginFrontendManager {
 				this.host.pruneSidePanelIntents?.(pluginId => pluginId !== id);
 				this.host.prunePageWindowIntents?.(pluginId => pluginId !== id);
 			}
-		} catch (error) { this.publish({ error: message(error) }); }
+		} catch (error) { this.publish({ error: message(error, undefined, this.host.locale ?? "en") }); }
 		finally {
 			this.requestGeneration++; this.pending.delete(id); this.mutations--;
 			this.publish(); await this.reload(false);
@@ -881,7 +893,7 @@ export class PluginFrontendManager {
 			}) as { communityEnabled: boolean };
 			if (body.communityEnabled === false) this.fenceCommunity(true);
 			else if (offEpoch === this.communityOffEpoch) this.publish({ communityEnabled: true });
-		} catch (error) { this.publish({ error: message(error) }); }
+		} catch (error) { this.publish({ error: message(error, undefined, this.host.locale ?? "en") }); }
 		finally {
 			this.requestGeneration++; this.mutations--;
 			// Off must be actionable as soon as opt-in is acknowledged, not
@@ -893,36 +905,39 @@ export class PluginFrontendManager {
 	async installFromCatalog({ listing, release, action }: CommunityOffer) {
 		if (this.disposed || !this.snapshot.communityEnabled || this.snapshot.communityChanging || !release || !action || this.snapshot.catalogOperation?.phase === "pending") return;
 		const { id, name } = listing;
+		const locale = this.host.locale ?? "en";
 		// Owned by this window, not by Browse. Dismissing the dialog neither
 		// cancels the request nor claims to undo a completed publication.
-		this.publish({ catalogOperation: { id, phase: "pending", message: `${action === "Update" ? "Updating" : "Installing"} ${name}…` } });
+		this.publish({ catalogOperation: { id, phase: "pending", message: action === "Update" ? translate(locale, "Updating {name}…", { name }) : translate(locale, "Installing {name}…", { name }) } });
 		try {
 			const { restartRequired } = await this.json(`/api/plugin-catalog/${encodeURIComponent(id)}`, {
 				method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, sha256: release.sha256 }),
 			}) as { restartRequired: boolean };
 			this.publish({ catalogOperation: { id, phase: "success", message: restartRequired
-				? `${name} was updated and is off. Restart LearnHarness before enabling it.`
-				: `${name} was installed and is off. Enable it from Installed if you trust it.` } });
+				? translate(locale, "{name} was updated and is off. Restart LearnHarness before enabling it.", { name })
+				: translate(locale, "{name} was installed and is off. Enable it from Installed if you trust it.", { name }) } });
 			await this.reload(false);
 		} catch (error) {
-			this.publish({ catalogOperation: { id, phase: "error", message: `Could not ${action.toLowerCase()} ${name}: ${message(error)}` } });
+			const detail = message(error, undefined, locale);
+			this.publish({ catalogOperation: { id, phase: "error", message: action === "Update" ? translate(locale, "Could not update {name}: {detail}", { name, detail }) : translate(locale, "Could not install {name}: {detail}", { name, detail }) } });
 		}
 	}
 	async uninstallFromCatalog(info: PluginInfo) {
 		const { id, repository, revision } = info;
 		if (this.disposed || !this.snapshot.communityEnabled || this.snapshot.communityChanging || !repository || !this.snapshot.catalogUninstallableIds?.includes(id) || this.snapshot.catalogOperation?.phase === "pending" || this.pending.has(id)) return;
-		const name = info.manifest?.name ?? id;
-		this.publish({ catalogOperation: { id, phase: "pending", message: `Uninstalling ${name}…` } });
+		const locale = this.host.locale ?? "en";
+		const name = pluginDisplayName(info, locale);
+		this.publish({ catalogOperation: { id, phase: "pending", message: translate(locale, "Uninstalling {name}…", { name }) } });
 		try {
 			await this.json(`/api/plugin-catalog/${encodeURIComponent(id)}`, {
 				method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ repository, revision }),
 			});
 			this.host.pruneSidePanelIntents?.(pluginId => pluginId !== id);
 			this.host.prunePageWindowIntents?.(pluginId => pluginId !== id);
-			this.publish({ catalogOperation: { id, phase: "success", message: `${name} was uninstalled. Its saved data was kept.` } });
+			this.publish({ catalogOperation: { id, phase: "success", message: translate(locale, "{name} was uninstalled. Its saved data was kept.", { name }) } });
 			await this.reload(false);
 		} catch (error) {
-			this.publish({ catalogOperation: { id, phase: "error", message: `Could not uninstall ${name}: ${message(error)}` } });
+			this.publish({ catalogOperation: { id, phase: "error", message: translate(locale, "Could not uninstall {name}: {detail}", { name, detail: message(error, undefined, locale) }) } });
 		}
 	}
 	async refresh() {
@@ -930,7 +945,7 @@ export class PluginFrontendManager {
 		this.mutations++; this.requestGeneration++;
 		this.publish({ refreshing: true, error: undefined });
 		try { await this.json("/api/plugins", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "refresh" }) }); }
-		catch (error) { this.publish({ error: message(error) }); }
+		catch (error) { this.publish({ error: message(error, undefined, this.host.locale ?? "en") }); }
 		finally {
 			this.requestGeneration++; this.mutations--; this.publish({ refreshing: false }); await this.reload(false);
 		}
@@ -1067,7 +1082,7 @@ export class PluginFrontendManager {
 		} catch (error) {
 			// Predicates can run during React render. Deduplicate failures before
 			// publishing on a later microtask, and never report to a successor.
-			const failure = `Selection action ${action.id}: ${message(error)}`;
+			const failure = translate(this.host.locale ?? "en", "Selection action {id}: {detail}", { id: action.id, detail: message(error, undefined, this.host.locale ?? "en") });
 			if (!this.selectionPredicateErrors.has(registration)) {
 				this.selectionPredicateErrors.add(registration);
 				queueMicrotask(() => { if (this.selectionOwner(life.id, registration)) this.report(life, failure); });
@@ -1180,7 +1195,7 @@ export class PluginFrontendManager {
 				queueMicrotask(() => {
 					const life = this.transcriptEntryOwner(registration, state);
 					if (!life) return;
-					const failure = `Transcript entry action ${state.action.id}: ${message(error)}`;
+					const failure = translate(this.host.locale ?? "en", "Transcript entry action {id}: {detail}", { id: state.action.id, detail: message(error, undefined, this.host.locale ?? "en") });
 					// Reading a plugin error's message can itself replace its owner.
 					if (this.transcriptEntryOwner(registration, state) === life) this.report(life, failure);
 				});
@@ -1210,7 +1225,7 @@ export class PluginFrontendManager {
 		const current = () => this.transcriptEntryOwner(registration, state) === life && this.transcriptEntryBoundary(target) === boundary;
 		const report = (error: unknown) => {
 			if (!current()) return;
-			const failure = message(error);
+			const failure = message(error, undefined, this.host.locale ?? "en");
 			if (current()) this.report(life, failure);
 		};
 		let accepted = false, inFlight = false;
@@ -1253,8 +1268,8 @@ export class PluginFrontendManager {
 			catch (error) {
 				// Readiness is queried during render. Report after render, and do
 				// not make one consistently failing predicate a render loop.
-				if (this.submissionPredicateErrors.get(owner) !== message(error)) {
-					this.submissionPredicateErrors.set(owner, message(error));
+				if (this.submissionPredicateErrors.get(owner) !== message(error, undefined, this.host.locale ?? "en")) {
+					this.submissionPredicateErrors.set(owner, message(error, undefined, this.host.locale ?? "en"));
 					queueMicrotask(() => { if (owner.isCurrent()) owner.report(error); });
 				}
 			}

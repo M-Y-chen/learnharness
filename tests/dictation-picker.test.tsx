@@ -7,6 +7,7 @@ import { notifySettingsSaved } from "../components/settings-signal.ts";
 import { AUTH_KEYS, DICTATION_LANGUAGES, selectedDictationEngine, type DictationEngineId, type AuthKeyStatus, type ModelCatalogEntry, type UserSettings } from "../src/core/index.ts";
 import { ModelMenuList } from "../components/settings/model-menu.tsx";
 import { InteractionLayersProvider, useInteractionLayers, type InteractionLayersController } from "../components/interaction-layers.tsx";
+import { I18nProvider } from "../lib/i18n/react.tsx";
 let interactionController: InteractionLayersController | undefined;
 function InteractionFixture({ children }: { children: React.ReactNode }) { interactionController = useInteractionLayers(); return children; }
 function WithLayers({ children }: { children: React.ReactNode }) { return <InteractionLayersProvider><InteractionFixture>{children}</InteractionFixture></InteractionLayersProvider>; }
@@ -34,7 +35,9 @@ async function search(value: string, element = input()) {
 	});
 }
 
-async function fixture(failRead = false) {
+type LocalModelFixture = { id: string; label: string; state: "missing" | "downloading" | "ready"; totalBytes: number; receivedBytes?: number };
+
+async function fixture(failRead = false, locale?: "en" | "zh-CN") {
 	const { window: win, document: doc } = parseHTML("<html><body><div id='root'></div></body></html>");
 	let active: Element = doc.body;
 	Object.defineProperty(doc, "activeElement", { get: () => active });
@@ -50,6 +53,11 @@ async function fixture(failRead = false) {
 		keys: [] as AuthKeyStatus[],
 		selectedOverride: undefined as DictationEngineId | null | undefined,
 		nextWrite: undefined as Promise<Response> | undefined,
+		localModels: {
+			parakeet: { id: "parakeet", label: "Parakeet TDT 0.6B v3", state: "missing", totalBytes: 670_000_000 },
+			sensevoice: { id: "sensevoice-small-int8", label: "SenseVoice Small", state: "missing", totalBytes: 239_549_735 },
+		} as Record<"parakeet" | "sensevoice", LocalModelFixture>,
+		localRequests: [] as { method: string; model: string }[],
 	};
 	const previous = new Map<string, PropertyDescriptor | undefined>();
 	for (const [name, value] of Object.entries({
@@ -61,7 +69,21 @@ async function fixture(failRead = false) {
 		cancelAnimationFrame: clearTimeout,
 		fetch: async (url: string, init?: RequestInit) => {
 			if (url === "/api/keys") return Response.json({ keys: state.keys, providers: [] });
-			if (url === "/api/stt/local") return Response.json({ model: { id: "parakeet", label: "Parakeet", state: "missing", totalBytes: 670_000_000 } });
+			if (url.startsWith("/api/stt/local")) {
+				const parsed = new URL(url, "http://localhost");
+				const model = (parsed.searchParams.get("model") ?? "parakeet") as "parakeet" | "sensevoice";
+				if (parsed.pathname === "/api/stt/local/model") {
+					const method = init?.method ?? "GET";
+					state.localRequests.push({ method, model });
+					const current = state.localModels[model];
+					state.localModels[model] = method === "POST"
+						? { ...current, state: "downloading", receivedBytes: Math.round(current.totalBytes * 0.4) }
+						: { ...current, state: "missing", receivedBytes: undefined };
+				} else {
+					state.localRequests.push({ method: "GET", model });
+				}
+				return Response.json({ model: state.localModels[model] });
+			}
 			if (url === "/api/settings") return state.failRead ? Response.json({}, { status: 500 }) : Response.json({ settings: state.record, dictationEngine: state.selectedOverride === undefined ? selectedDictationEngine(state.record.dictation?.engine, state.keys.some(key => key.id === "DEEPGRAM_API_KEY" && key.present)) : state.selectedOverride });
 			assert.equal(url, "/api/settings/dictation");
 			const body = JSON.parse(init!.body as string);
@@ -89,7 +111,10 @@ async function fixture(failRead = false) {
 	const { createRoot } = await import("react-dom/client");
 	const { DictationLanguageSetting } = await import("../components/dictation-language.tsx");
 	let root = createRoot(doc.getElementById("root")!);
-	const mount = async () => { await act(async () => { root.render(<WithLayers><DictationLanguageSetting /></WithLayers>); }); };
+	const wrap = (node: React.ReactNode) => locale
+		? <I18nProvider locale={locale}><WithLayers>{node}</WithLayers></I18nProvider>
+		: <WithLayers>{node}</WithLayers>;
+	const mount = async () => { await act(async () => { root.render(wrap(<DictationLanguageSetting />)); }); };
 	dispose = async () => { await act(async () => { setDictationActive(false); root.unmount(); }); };
 	await mount();
 	// Fixtures represent distinct server records; remounts within a fixture
@@ -97,7 +122,7 @@ async function fixture(failRead = false) {
 	await act(async () => { notifySettingsSaved("dictation"); });
 	return {
 		state,
-		render: async (element: React.ReactNode) => { await act(async () => { root.render(<WithLayers>{element}</WithLayers>); }); },
+		render: async (element: React.ReactNode) => { await act(async () => { root.render(wrap(element)); }); },
 		remount: async () => { await dispose!(); root = createRoot(doc.getElementById("root")!); await mount(); },
 	};
 }
@@ -295,7 +320,7 @@ test("choosing Parakeet saves one engine, offers an explicit download, and locks
 	let options = byTest("dictation-engine-menu");
 	assert(options.hasAttribute("data-lh-menu-options"));
 	assert.deepEqual([...options.querySelectorAll('button')].map(option => option.dataset.testid),
-		["deepgram", "parakeet", "custom", "openai", "groq"].map(id => `dictation-engine-${id}`));
+		["deepgram", "parakeet", "sensevoice", "custom", "openai", "groq"].map(id => `dictation-engine-${id}`));
 	await key(options, "ArrowDown");
 	assert.equal(document.activeElement, byTest("dictation-engine-deepgram"));
 	await key(byTest("dictation-engine-deepgram"), "ArrowDown");
@@ -318,6 +343,74 @@ test("choosing Parakeet saves one engine, offers an explicit download, and locks
 	assert.equal(select.disabled, true);
 	const download = [...group.querySelectorAll('button')].find(button => button.textContent === "Download")!;
 	assert.equal(download.disabled, true);
+});
+
+test("choosing SenseVoice saves the local engine, shows its model card, downloads and cancels by model", async () => {
+	const f = await fixture();
+	const { KeysSection } = await import("../components/settings/keys-section.tsx");
+	await f.render(<KeysSection />);
+	await click(byTest("dictation-engine"));
+	await click(byTest("dictation-engine-sensevoice"));
+	assert.equal(f.state.record.dictation?.engine, "sensevoice");
+	assert.match(byTest("dictation-engine").textContent!, /SenseVoice/);
+	const group = byTest("group-dictation");
+	assert.equal(byTest("row-dictation-language"), null, "the local model owns its language support row");
+	assert.equal(group.querySelector('[data-testid="key-deepgram_api_key"]'), null);
+	assert.match(group.textContent!, /SenseVoice Small/);
+	assert.match(group.textContent!, /Download · 240 MB/);
+	assert.match(group.textContent!, /Detected automatically/);
+	assert.match(group.textContent!, /Automatic/);
+	assert.match(group.textContent!, /Supports Chinese, English, Cantonese, Japanese, and Korean\. Audio is processed on the machine running LearnHarness, without a cloud transcription service\./);
+	assert.ok(f.state.localRequests.some(entry => entry.method === "GET" && entry.model === "sensevoice"));
+	assert.ok(f.state.localRequests.every(entry => entry.model === "sensevoice"), "only the selected local model is queried");
+	const download = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Download")!;
+	await click(download);
+	assert.ok(f.state.localRequests.some(entry => entry.method === "POST" && entry.model === "sensevoice"));
+	assert.match(group.textContent!, /Downloading 96 MB of 240 MB…/);
+	const progress = group.querySelector("progress")!;
+	assert.equal(progress.getAttribute("aria-label"), "Speech model download");
+	assert.equal(progress.getAttribute("max"), "239549735");
+	assert.equal(progress.getAttribute("value"), String(Math.round(239_549_735 * 0.4)));
+	const cancel = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Cancel")!;
+	await click(cancel);
+	assert.ok(f.state.localRequests.some(entry => entry.method === "DELETE" && entry.model === "sensevoice"));
+	assert.match(group.textContent!, /Download · 240 MB/);
+	assert.ok([...group.querySelectorAll<HTMLButtonElement>("button")].some(button => button.textContent === "Download"));
+});
+
+test("an installed SenseVoice model shows Ready and can be removed", async () => {
+	const f = await fixture();
+	f.state.record.dictation = { engine: "sensevoice", language: "en" };
+	f.state.localModels.sensevoice = { id: "sensevoice-small-int8", label: "SenseVoice Small", state: "ready", totalBytes: 239_549_735 };
+	await act(async () => { notifySettingsSaved("dictation"); });
+	const { KeysSection } = await import("../components/settings/keys-section.tsx");
+	await f.render(<KeysSection />);
+	const group = byTest("group-dictation");
+	assert.match(group.textContent!, /Ready · 240 MB/);
+	const remove = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Remove")!;
+	await click(remove);
+	assert.ok(f.state.localRequests.some(entry => entry.method === "DELETE" && entry.model === "sensevoice"));
+	assert.match(group.textContent!, /Download · 240 MB/);
+	assert.ok([...group.querySelectorAll<HTMLButtonElement>("button")].some(button => button.textContent === "Download"));
+});
+
+test("the Chinese settings card shows the local SenseVoice model and its download copy in Chinese", async () => {
+	const f = await fixture(false, "zh-CN");
+	f.state.record.dictation = { engine: "sensevoice", language: "en" };
+	await act(async () => { notifySettingsSaved("dictation"); });
+	const { KeysSection } = await import("../components/settings/keys-section.tsx");
+	await f.render(<KeysSection />);
+	assert.match(byTest("dictation-engine").textContent!, /SenseVoice（本地）/);
+	const group = byTest("group-dictation");
+	assert.match(group.textContent!, /SenseVoice Small/);
+	assert.match(group.textContent!, /下载 · 240 MB/);
+	assert.match(group.textContent!, /自动识别/);
+	assert.match(group.textContent!, /支持中文、英文、粤语、日语和韩语。音频在运行 LearnHarness 的机器上处理，不使用云端转写服务。/);
+	const download = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "下载")!;
+	await click(download);
+	assert.ok(f.state.localRequests.some(entry => entry.method === "POST" && entry.model === "sensevoice"));
+	assert.match(group.textContent!, /正在下载 96 MB（共 240 MB）…/);
+	assert.ok([...group.querySelectorAll<HTMLButtonElement>("button")].some(button => button.textContent === "取消"));
 });
 
 test("Groq model selection uses the same menu, and capture or an outside click dismisses it", async () => {

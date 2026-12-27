@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import type { FileAccessPolicy } from "../agent/tools/file-access.ts";
 import { readFileAccessSettings } from "../store/settings.ts";
+import { translateKnown } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 export function expandFolder(folder: string, home: string = os.homedir()): string {
 	if (folder === "~") return home;
@@ -15,7 +17,7 @@ export function expandFolder(folder: string, home: string = os.homedir()): strin
 
 export function fileAccessPolicy(): FileAccessPolicy {
 	const result = readFileAccessSettings();
-	if (!result.ok) return { restricted: true, folders: [], error: result.error };
+	if (!result.ok) return { restricted: true, folders: [], error: translateKnown(currentUiLocale(), result.error) };
 	return { restricted: result.settings.restricted, folders: result.settings.folders.map((folder) => expandFolder(folder)) };
 }
 
@@ -23,5 +25,5 @@ export function fileAccessPolicy(): FileAccessPolicy {
  * not make the restriction toggle appear safely OFF while reads are blocked. */
 export function fileAccessConfigurationError(): string | null {
 	const result = readFileAccessSettings();
-	return result.ok ? null : result.error;
+	return result.ok ? null : translateKnown(currentUiLocale(), result.error);
 }

@@ -2,6 +2,7 @@
 const { createHash } = require('node:crypto');
 
 const { fileInstructions: instructions, filePromptFor: promptFor } = require('./generation-prompts.cjs');
+const { english } = require('./i18n.cjs');
 const textSchema = { type: 'string', minLength: 1, pattern: '\\S' };
 const resultSchema = {
   type: 'object', additionalProperties: false, required: ['facts'], properties: {
@@ -17,30 +18,30 @@ const resultSchema = {
   },
 };
 const fail = message => { throw new Error(message); };
-function nonblank(value, label) {
-  if (typeof value !== 'string' || !value.trim()) fail(`${label} must not be blank.`);
+function nonblank(value, label, t = english) {
+  if (typeof value !== 'string' || !value.trim()) fail(t('{label} must not be blank.', { label }));
 }
-function object(value, keys, label) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label} must be an object.`);
-  if (Object.keys(value).some(key => !keys.includes(key))) fail(`${label} has unsupported fields.`);
-  if (keys.some(key => !Object.hasOwn(value, key))) fail(`${label} is missing required fields.`);
+function object(value, keys, label, t = english) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(t('{label} must be an object.', { label }));
+  if (Object.keys(value).some(key => !keys.includes(key))) fail(t('{label} has unsupported fields.', { label }));
+  if (keys.some(key => !Object.hasOwn(value, key))) fail(t('{label} is missing required fields.', { label }));
 }
-function validateResult(result) {
-  object(result, ['facts'], 'Result');
-  if (!Array.isArray(result.facts)) fail('Return a facts array.');
+function validateResult(result, _context, t = english) {
+  object(result, ['facts'], t('Result'), t);
+  if (!Array.isArray(result.facts)) fail(t('Return a facts array.'));
   const statements = new Set(), questions = new Set();
   for (const fact of result.facts) {
-    object(fact, ['name', 'statement', 'cards'], 'Fact');
-    nonblank(fact.name, 'Fact name'); nonblank(fact.statement, 'Fact statement');
+    object(fact, ['name', 'statement', 'cards'], t('Fact'), t);
+    nonblank(fact.name, t('Fact name'), t); nonblank(fact.statement, t('Fact statement'), t);
     const statement = fact.statement.trim();
-    if (statements.has(statement)) fail('Duplicate fact statement; return each distinct fact only once.');
+    if (statements.has(statement)) fail(t('Duplicate fact statement; return each distinct fact only once.'));
     statements.add(statement);
-    if (!Array.isArray(fact.cards) || !fact.cards.length) fail('Each fact needs at least one card.');
+    if (!Array.isArray(fact.cards) || !fact.cards.length) fail(t('Each fact needs at least one card.'));
     for (const card of fact.cards) {
-      object(card, ['question', 'answer'], 'Card');
-      nonblank(card.question, 'Question'); nonblank(card.answer, 'Answer');
+      object(card, ['question', 'answer'], t('Card'), t);
+      nonblank(card.question, t('Question'), t); nonblank(card.answer, t('Answer'), t);
       const question = card.question.trim();
-      if (questions.has(question)) fail('Duplicate question; propose a distinct useful cue.');
+      if (questions.has(question)) fail(t('Duplicate question; propose a distinct useful cue.'));
       questions.add(question);
     }
   }
@@ -55,30 +56,30 @@ function validUnicode(text) {
   }
   return true;
 }
-function validateFileInput(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) fail('File input must be an object.');
+function validateFileInput(input, t = english) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) fail(t('File input must be an object.'));
   const { name, markdown } = input;
-  nonblank(name, 'File name');
-  if (/\p{Cc}/u.test(name)) fail('File name must not contain control characters.');
-  if (typeof markdown !== 'string' || !markdown.trim()) fail('Source Markdown must not be empty.');
-  if (!validUnicode(markdown)) fail('Source Markdown must contain valid Unicode, without unpaired surrogates.');
-  if (Buffer.byteLength(markdown, 'utf8') > 2 * 1024 * 1024) fail('Source Markdown exceeds the 2 MiB UTF-8 limit.');
+  nonblank(name, t('File name'), t);
+  if (/\p{Cc}/u.test(name)) fail(t('File name must not contain control characters.'));
+  if (typeof markdown !== 'string' || !markdown.trim()) fail(t('Source Markdown must not be empty.'));
+  if (!validUnicode(markdown)) fail(t('Source Markdown must contain valid Unicode, without unpaired surrogates.'));
+  if (Buffer.byteLength(markdown, 'utf8') > 2 * 1024 * 1024) fail(t('Source Markdown exceeds the 2 MiB UTF-8 limit.'));
   const fingerprint = createHash('sha256').update(JSON.stringify([name, markdown]), 'utf8').digest('hex');
   return { name, markdown, fingerprint };
 }
 const estimate = prompt => Math.ceil(Buffer.byteLength(instructions + JSON.stringify(resultSchema) + prompt, 'utf8') / 3) + 256;
-function prepareFileChunks(options) {
-  const { name, markdown } = validateFileInput(options);
+function prepareFileChunks(options, t = english) {
+  const { name, markdown } = validateFileInput(options, t);
   const { chunkBudget, ranges } = options;
-  if (!Number.isSafeInteger(chunkBudget) || chunkBudget < 1) fail('Input budget must be a positive safe whole number.');
+  if (!Number.isSafeInteger(chunkBudget) || chunkBudget < 1) fail(t('Input budget must be a positive safe whole number.'));
   const boundary = offset => !(offset > 0 && offset < markdown.length && high(markdown.charCodeAt(offset - 1)) && low(markdown.charCodeAt(offset)));
-  if (ranges !== undefined && !Array.isArray(ranges)) fail('Source ranges must be an array.');
+  if (ranges !== undefined && !Array.isArray(ranges)) fail(t('Source ranges must be an array.'));
   const spans = ranges === undefined ? [{ start: 0, end: markdown.length }] : ranges.map(range => {
-    if (!range || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start < 0 || range.end <= range.start || range.end > markdown.length || !boundary(range.start) || !boundary(range.end)) fail('Each source range must have valid, nonempty UTF-16 offsets at Unicode code-point boundaries.');
+    if (!range || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start < 0 || range.end <= range.start || range.end > markdown.length || !boundary(range.start) || !boundary(range.end)) fail(t('Each source range must have valid, nonempty UTF-16 offsets at Unicode code-point boundaries.'));
     return { start: range.start, end: range.end };
   });
   const ordered = [...spans].sort((a, b) => a.start - b.start);
-  if (ordered.some((span, index) => index && span.start < ordered[index - 1].end)) fail('Source ranges must not overlap.');
+  if (ordered.some((span, index) => index && span.start < ordered[index - 1].end)) fail(t('Source ranges must not overlap.'));
   const plan = (start, end) => {
     const input = { name, markdown: markdown.slice(start, end) }, prompt = promptFor(input);
     return { start, end, input, prompt, tokens: estimate(prompt) };

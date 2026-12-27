@@ -5,6 +5,8 @@ import { BrailleSpinner } from "@/components/braille-spinner";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { toolActivityLabel } from "@/src/core";
 import type { ArtifactPartProps } from "@/src/core";
+import { useLocale, useT } from "@/lib/i18n/react.tsx";
+import { translateKnown } from "@/lib/i18n/translate.ts";
 
 /**
  * The LIVE tool-input card (owner, streaming round 2026-10-01): what a
@@ -28,8 +30,13 @@ interface StreamingToolPart {
 }
 
 export function LiveToolCard({ part }: ArtifactPartProps) {
+	const t = useT();
+	const locale = useLocale();
 	const p = part as StreamingToolPart;
 	const tool = p.type.replace(/^tool-/, "");
+	// The core activity labels are English constants; resolve them through the
+	// catalog so the known labels localize while unknown tools stay raw.
+	const activity = translateKnown(locale, toolActivityLabel(tool));
 	const inp = (p.input ?? {}) as Record<string, unknown>;
 	// The headline argument (ToolCallCard's rule, shown as given): path for
 	// read/ls, pattern for find/grep, session for list_propositions.
@@ -47,15 +54,15 @@ export function LiveToolCard({ part }: ArtifactPartProps) {
 			className="group w-full max-w-2xl select-none"
 		>
 			<TranscriptSummary>
-				<BrailleSpinner label={`${toolActivityLabel(tool)} — live`} />
+				<BrailleSpinner label={t("{activity} — live", { activity })} />
 				<Shimmer duration={1} className="text-xs">
-					{toolActivityLabel(tool)}
+					{activity}
 				</Shimmer>
 				{arg && <span className="truncate">{arg}</span>}
 				<TranscriptChevron />
 			</TranscriptSummary>
 			<div className="mt-2 rounded-xl border bg-card p-3 text-xs">
-				<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground">Input (streaming)</div>
+				<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground">{t("Input (streaming)")}</div>
 				<pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed">
 					{hasInput ? JSON.stringify(p.input, null, 2) : "…"}
 				</pre>

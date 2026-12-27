@@ -10,6 +10,7 @@ import { rejectAntigravityStream } from "../agent/antigravity/provider.ts";
 import { markUnadmittedUsage, usageWasAdmitted, type SubscriptionDispatchLifecycle } from "../agent/subscription-request-cycle.ts";
 import type { PluginCallPurpose, PluginModelSpec } from "../core/plugin-agents.ts";
 import type { PluginInference, PluginInferenceOptions, PluginInferenceRequest } from "../core/plugins.ts";
+import { withLanguagePolicy } from "../../lib/i18n/language-policy.ts";
 import type { ModelCatalogResponse } from "../core/contracts/models.ts";
 import { NATIVE_SUBSCRIPTIONS } from "../core/contracts/subscriptions.ts";
 import { providerKeyMissing } from "../core/settings.ts";
@@ -241,7 +242,14 @@ export function createPluginInference(
 			// invocation (also stable across transport retries), never a plugin option.
 			// Claude Code must not retain/reuse a live process for a one-shot request.
 			const sessionId = model.provider === CLAUDE_CODE_PROVIDER ? undefined : randomUUID();
-			const source = engine.streamFn(engine.model, normalizeContext(request.context), { ...options, signal: combined, ...(sessionId ? { sessionId } : {}) });
+			// Localized fork: host-mediated plugin inference follows the UI
+			// language too. Keep the plugin's own instruction text intact and
+			// append the output-language policy last; English mode is a no-op.
+			const context = {
+				...request.context,
+				systemPrompt: withLanguagePolicy(request.context.systemPrompt ?? ""),
+			};
+			const source = engine.streamFn(engine.model, normalizeContext(context), { ...options, signal: combined, ...(sessionId ? { sessionId } : {}) });
 			for await (const event of source) {
 				extract?.requireActive();
 				if (event.type === "done" || event.type === "error") {

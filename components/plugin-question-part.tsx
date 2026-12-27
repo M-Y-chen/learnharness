@@ -6,6 +6,7 @@ import { usePlugins } from "./plugins";
 import { SubmittedImages } from "./submitted-images";
 import { PluginQuestionAnswered, questionRendererMatches } from "./plugin-question-slots";
 import { DismissedQuestionCard } from "./dismissed-question-card";
+import { useT } from "@/lib/i18n/react.tsx";
 
 export function pluginQuestionTranscript(part: LhViewPart, shownInDock: boolean) {
 	const annotation = part.pluginQuestion;
@@ -33,6 +34,7 @@ export function pluginQuestionTranscript(part: LhViewPart, shownInDock: boolean)
  *  `shownInDock`: this part is the pending question the dock is showing.
  *  The dock then carries it, so the transcript shows nothing for it. */
 export function PluginQuestionPart({ part, chatId, shownInDock = false }: { part: LhViewPart; chatId: string; shownInDock?: boolean }) {
+	const t = useT();
 	const { snapshot: plugins } = usePlugins();
 	const presentation = pluginQuestionTranscript(part, shownInDock);
 	if (presentation.kind === "hidden") return null;
@@ -44,6 +46,6 @@ export function PluginQuestionPart({ part, chatId, shownInDock = false }: { part
 			<SubmittedImages images={answer.images?.answer} />
 		</>;
 	}
-	if (presentation.kind === "dismissed") return <DismissedQuestionCard label={presentation.label} question={presentation.question} />;
-	return <p role="status" className="py-1 text-xs text-muted-foreground">{presentation.unavailable ? "Question unavailable" : "Preparing question…"}</p>;
+	if (presentation.kind === "dismissed") return <DismissedQuestionCard label={presentation.label === "Question" ? t("Question") : presentation.label} question={presentation.question} />;
+	return <p role="status" className="py-1 text-xs text-muted-foreground">{presentation.unavailable ? t("Question unavailable") : t("Preparing question…")}</p>;
 }

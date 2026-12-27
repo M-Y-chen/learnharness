@@ -3,6 +3,7 @@ import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-age
 import { createAppAgent } from "../app-agent.ts";
 import type { AssistantMessage, Message, ToolResultMessage, Usage, Tool } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai";
+import { withLanguagePolicy } from "../../../lib/i18n/language-policy.ts";
 import { processImage, type ProcessImageResult } from "../image-processing/index.ts";
 import { Type } from "typebox";
 import { resolveSourcePath } from "../tools/fs-shared.ts";
@@ -331,7 +332,7 @@ export async function runPdfReaderAgent(
 				identity: APP_IDENTITY,
 				sessionId,
 				initialState: {
-					systemPrompt: INSTRUCTIONS,
+					systemPrompt: withLanguagePolicy(INSTRUCTIONS),
 					model: engine.model,
 					thinkingLevel: reasoning,
 					tools: agentTools,
@@ -422,7 +423,7 @@ export async function runPdfReaderAgent(
 		for (let iteration = 0; maxIterations === undefined || iteration < maxIterations; iteration++) {
 			const result = await streamOnce(
 				streamEngine,
-				INSTRUCTIONS,
+				withLanguagePolicy(INSTRUCTIONS),
 				messages,
 				toolDeclarations,
 				sessionId,

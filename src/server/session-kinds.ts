@@ -7,6 +7,9 @@ import { hasProbeDone, type LhMessage } from "../core/native-messages.ts";
 import { parsePluginKindId, savedSessionKindBinding, type ConversationPhase } from "../core/session-kinds.ts";
 import { getPluginHost } from "./plugins.ts";
 import { CONVERSATION_TOOL_NAMES } from "../agent/teacher-agent.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 type KindHost = Awaited<ReturnType<typeof getPluginHost>>;
 type LivePluginKind = {
@@ -109,19 +112,20 @@ export function turnPhaseOf(shape: PluginSessionShape, messages: readonly LhMess
 	return hasProbeDone(messages) ? "teach" : "probe";
 }
 
-export function sessionKindUnavailableReason(kind: UnavailableKind): string {
+export function sessionKindUnavailableReason(kind: UnavailableKind, locale: Locale = "en"): string {
 	switch (kind.reason) {
-		case "unbound": return "This older plugin session has no saved binding.";
-		case "incompatible": return "The installed session kind no longer matches this session's saved shape or record.";
-		case "lifecycle-incompatible": return "The installed session kind no longer declares this session’s selected tools.";
-		case "session-unavailable": return `The session kind from the “${kind.pluginName}” plugin is unavailable.`;
+		case "unbound": return translate(locale, "This older plugin session has no saved binding.");
+		case "incompatible": return translate(locale, "The installed session kind no longer matches this session's saved shape or record.");
+		case "lifecycle-incompatible": return translate(locale, "The installed session kind no longer declares this session’s selected tools.");
+		case "session-unavailable": return translate(locale, "The session kind from the “{plugin}” plugin is unavailable.", { plugin: kind.pluginName });
 	}
 }
 
 /** The same refusal for turns, dismissals and side asks. */
 export function sessionKindUnavailableResponse(kind: Exclude<ChatSessionKind, NativeKind>): Response {
+	const locale = currentUiLocale();
 	return Response.json({
-		error: kind.status === "unavailable" ? sessionKindUnavailableReason(kind) : "The saved session binding changed or is no longer available.",
+		error: kind.status === "unavailable" ? sessionKindUnavailableReason(kind, locale) : translate(locale, "The saved session binding changed or is no longer available."),
 		code: "session-kind-unavailable",
 		sessionKindId: kind.id,
 		pluginId: kind.pluginId,
@@ -143,5 +147,5 @@ export interface SessionKindStatus {
 export function sessionKindStatus(kind: ChatSessionKind): SessionKindStatus {
 	if (kind.status === "native") return { id: kind.id, available: true, shape: sessionShape(kind) };
 	if (kind.status === "plugin") return { id: kind.id, available: true, shape: kind.binding.shape, label: kind.definition.label, pluginId: kind.pluginId, pluginName: kind.pluginName };
-	return { id: kind.id, available: false, ...(kind.binding ? { shape: kind.binding.shape } : {}), pluginId: kind.pluginId, pluginName: kind.pluginName, reason: sessionKindUnavailableReason(kind) };
+	return { id: kind.id, available: false, ...(kind.binding ? { shape: kind.binding.shape } : {}), pluginId: kind.pluginId, pluginName: kind.pluginName, reason: sessionKindUnavailableReason(kind, currentUiLocale()) };
 }

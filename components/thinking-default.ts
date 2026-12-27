@@ -14,6 +14,7 @@
  */
 import { DEFAULT_THINKING_ORDER } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { TranslateFunction } from "@/lib/i18n/react.tsx";
 
 /** Display labels for the levels (shared by every trigger that shows
  *  one). Lowercase, always (owner refinement round, 2026-09-24): the
@@ -29,6 +30,21 @@ export const THINKING_LABEL: Record<string, string> = {
 	xhigh: "xhigh",
 	max: "max",
 };
+
+/** Localized display label for a level (static keys for the coverage gate).
+ *  The English label is the source key; unknown levels stay raw. */
+export function thinkingLevelLabel(level: string, t: TranslateFunction): string {
+	switch (level) {
+		case "off": return t("off");
+		case "minimal": return t("minimal");
+		case "low": return t("low");
+		case "medium": return t("medium");
+		case "high": return t("high");
+		case "xhigh": return t("xhigh");
+		case "max": return t("max");
+		default: return level;
+	}
+}
 
 /** The level a fresh pick of `supported` populates with. Empty support
  *  (shouldn't happen — the catalog always reports at least ["off"])

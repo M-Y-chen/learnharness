@@ -1,4 +1,6 @@
 import type { ChatKind } from "./contracts/chat.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
 
 /** Source organization is presentation metadata, never graph/extraction identity.
  * A source has one parent; folders have stable IDs independent of names/paths. */
@@ -91,45 +93,45 @@ export function parseSourceOrganization(raw: unknown): SourceOrganization {
 	return state;
 }
 
-export function parseOrganizationAction(raw: unknown): OrganizationAction {
-	if (!raw || typeof raw !== "object") throw new Error("Invalid source organization action.");
+export function parseOrganizationAction(raw: unknown, locale: Locale = "en"): OrganizationAction {
+	if (!raw || typeof raw !== "object") throw new Error(translate(locale, "Invalid source organization action."));
 	const r = raw as Record<string, unknown>;
-	const id = () => { if (typeof r.id !== "string" || !r.id) throw new Error("A source or folder ID is required."); return r.id; };
-	const name = () => { if (typeof r.name !== "string" || !r.name.trim()) throw new Error("Name must be a non-empty string."); return r.name.trim(); };
-	const parent = () => { if (r.parentId !== null && typeof r.parentId !== "string") throw new Error("Invalid parent folder."); return r.parentId; };
+	const id = () => { if (typeof r.id !== "string" || !r.id) throw new Error(translate(locale, "A source or folder ID is required.")); return r.id; };
+	const name = () => { if (typeof r.name !== "string" || !r.name.trim()) throw new Error(translate(locale, "Name must be a non-empty string.")); return r.name.trim(); };
+	const parent = () => { if (r.parentId !== null && typeof r.parentId !== "string") throw new Error(translate(locale, "Invalid parent folder.")); return r.parentId; };
 	switch (r.action) {
 		case "create-folder": return { action: r.action, name: name(), parentId: parent() };
 		case "rename-folder": case "rename-source": return { action: r.action, id: id(), name: name() };
 		case "delete-folder": return { action: r.action, id: id() };
 		case "move":
-			if (r.kind !== "source" && r.kind !== "folder") throw new Error("Invalid move kind.");
+			if (r.kind !== "source" && r.kind !== "folder") throw new Error(translate(locale, "Invalid move kind."));
 			return { action: r.action, id: id(), kind: r.kind, parentId: parent() };
-		default: throw new Error("Unknown source organization action.");
+		default: throw new Error(translate(locale, "Unknown source organization action."));
 	}
 }
 
 /** Operation-based updates preserve unrelated edits; no whole-state client writes. */
 export function applyOrganizationAction(state: SourceOrganization, action: Exclude<OrganizationAction, { action: "rename-source" }>,
-	sourceIds: ReadonlySet<string>, newFolder: { id: string; createdAt: string }): SourceOrganization {
+	sourceIds: ReadonlySet<string>, newFolder: { id: string; createdAt: string }, locale: Locale = "en"): SourceOrganization {
 	const next = structuredClone(state);
-	if ("parentId" in action && action.parentId !== null && !next.folders.some((f) => f.id === action.parentId)) throw new Error("Parent folder no longer exists.");
+	if ("parentId" in action && action.parentId !== null && !next.folders.some((f) => f.id === action.parentId)) throw new Error(translate(locale, "Parent folder no longer exists."));
 	if (action.action === "create-folder") {
 		next.folders.push({ ...newFolder, name: action.name, parentId: action.parentId });
 		return next;
 	}
 	if (action.action === "move" && action.kind === "source") {
-		if (!sourceIds.has(action.id)) throw new Error("Source no longer exists.");
+		if (!sourceIds.has(action.id)) throw new Error(translate(locale, "Source no longer exists."));
 		next.placements = { ...next.placements, [action.id]: { ...placementOf(next, action.id), folderId: action.parentId } };
 		return next;
 	}
 	const folder = next.folders.find((f) => f.id === action.id);
-	if (!folder) throw new Error("Folder no longer exists.");
+	if (!folder) throw new Error(translate(locale, "Folder no longer exists."));
 	if (action.action === "rename-folder") folder.name = action.name;
 	else if (action.action === "move") {
-		if (!canMoveFolder(next, action.id, action.parentId)) throw new Error("A folder cannot be moved into itself or its descendants.");
+		if (!canMoveFolder(next, action.id, action.parentId)) throw new Error(translate(locale, "A folder cannot be moved into itself or its descendants."));
 		folder.parentId = action.parentId;
 	} else {
-		if (!folderIsEmpty(next, action.id, sourceIds)) throw new Error("Only empty folders can be removed. Move their entries out first.");
+		if (!folderIsEmpty(next, action.id, sourceIds)) throw new Error(translate(locale, "Only empty folders can be removed. Move their entries out first."));
 		next.folders = next.folders.filter((f) => f.id !== action.id);
 		for (const [id, p] of Object.entries(next.placements)) if (p.folderId === action.id) next.placements[id] = { ...p, folderId: null };
 	}

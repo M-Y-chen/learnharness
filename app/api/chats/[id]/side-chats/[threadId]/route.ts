@@ -3,22 +3,24 @@
  * after reload); PATCH changes window visibility. Closing never deletes it.
  */
 import { parseSideOpenInput, SideChatInputError } from "@/src/core";
-import { sideChats } from "@/src/server";
+import { currentUiLocale, sideChats } from "@/src/server";
+import { translate, translateKnown } from "@/lib/i18n/translate.ts";
 
 type Ctx = { params: Promise<{ id: string; threadId: string }> };
 
 export async function PATCH(request: Request, ctx: Ctx): Promise<Response> {
 	const { id, threadId } = await ctx.params;
+	const locale = currentUiLocale();
 	let open: boolean;
 	try {
 		open = parseSideOpenInput(await request.json().catch(() => null));
 	} catch (err) {
-		if (err instanceof SideChatInputError) return Response.json({ error: err.message }, { status: 400 });
+		if (err instanceof SideChatInputError) return Response.json({ error: translateKnown(locale, err.message) }, { status: 400 });
 		throw err;
 	}
 	const result = sideChats.setOpen(id, threadId, open);
-	if (result === "unknown-chat") return Response.json({ error: "Unknown chat" }, { status: 404 });
-	if (result === "unknown-thread") return Response.json({ error: "Unknown side thread" }, { status: 404 });
+	if (result === "unknown-chat") return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
+	if (result === "unknown-thread") return Response.json({ error: translate(locale, "Unknown side thread") }, { status: 404 });
 	return Response.json({ thread: result });
 }
 

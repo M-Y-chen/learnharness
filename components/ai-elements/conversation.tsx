@@ -7,6 +7,7 @@ import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
+import { createTranslate, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
@@ -42,12 +43,14 @@ export type ConversationEmptyStateProps = ComponentProps<"div"> & {
 
 export const ConversationEmptyState = ({
   className,
-  title = "No messages yet",
-  description = "Start a conversation to see messages here",
+  title,
+  description,
   icon,
   children,
   ...props
-}: ConversationEmptyStateProps) => (
+}: ConversationEmptyStateProps) => {
+  const t = useT();
+  return (
   <div
     className={cn(
       "flex size-full flex-col items-center justify-center gap-3 p-8 text-center",
@@ -59,15 +62,16 @@ export const ConversationEmptyState = ({
       <>
         {icon && <div className="text-muted-foreground">{icon}</div>}
         <div className="space-y-1">
-          <h3 className="font-medium text-sm">{title}</h3>
-          {description && (
-            <p className="text-muted-foreground text-sm">{description}</p>
+          <h3 className="font-medium text-sm">{title ?? t("No messages yet")}</h3>
+          {(description ?? t("Start a conversation to see messages here")) && (
+            <p className="text-muted-foreground text-sm">{description ?? t("Start a conversation to see messages here")}</p>
           )}
         </div>
       </>
     )}
   </div>
-);
+  );
+};
 
 export type ConversationScrollButtonProps = ComponentProps<typeof Button>;
 
@@ -76,6 +80,7 @@ export const ConversationScrollButton = ({
   ...props
 }: ConversationScrollButtonProps) => {
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+  const t = useT();
 
   const handleScrollToBottom = useCallback(() => {
     scrollToBottom();
@@ -92,7 +97,7 @@ export const ConversationScrollButton = ({
         size="icon"
         type="button"
         variant="outline"
-        aria-label="Scroll to bottom"
+        aria-label={t("Scroll to bottom")}
         {...props}
       >
         <ArrowDownIcon className="size-4" />
@@ -116,30 +121,33 @@ export type ConversationDownloadProps = Omit<
   formatMessage?: (message: LhViewMessage, index: number) => string;
 };
 
-const defaultFormatMessage = (message: LhViewMessage): string => {
-  const roleLabel =
-    message.role.charAt(0).toUpperCase() + message.role.slice(1);
+const defaultFormatMessage = (message: LhViewMessage, t: TranslateFunction = createTranslate("en")): string => {
+  // LhViewMessage.role is only "user" | "assistant"; the English source
+  // labels were "User"/"Assistant" (the original capitalized role).
+  const roleLabel = message.role === "user" ? t("User") : t("Assistant");
   return `**${roleLabel}:** ${getMessageText(message)}`;
 };
 
 export const messagesToMarkdown = (
   messages: LhViewMessage[],
-  formatMessage: (
+  formatMessage?: (
     message: LhViewMessage,
     index: number
-  ) => string = defaultFormatMessage
-): string => messages.map((msg, i) => formatMessage(msg, i)).join("\n\n");
+  ) => string,
+  t: TranslateFunction = createTranslate("en")
+): string => messages.map((msg, i) => formatMessage ? formatMessage(msg, i) : defaultFormatMessage(msg, t)).join("\n\n");
 
 export const ConversationDownload = ({
   messages,
   filename = "conversation.md",
-  formatMessage = defaultFormatMessage,
+  formatMessage,
   className,
   children,
   ...props
 }: ConversationDownloadProps) => {
+  const t = useT();
   const handleDownload = useCallback(() => {
-    const markdown = messagesToMarkdown(messages, formatMessage);
+    const markdown = messagesToMarkdown(messages, formatMessage, t);
     const blob = new Blob([markdown], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -149,7 +157,7 @@ export const ConversationDownload = ({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-  }, [messages, filename, formatMessage]);
+  }, [messages, filename, formatMessage, t]);
 
   return (
     <Button

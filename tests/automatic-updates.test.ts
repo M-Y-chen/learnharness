@@ -106,7 +106,7 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 			};
 			return mainRequire(id);
 		},
-		process: { argv: [], env: { LH_DEV_URL: "http://127.0.0.1:9000" }, platform, on() {} },
+		process: { argv: [], env: { LH_DEV_URL: "http://127.0.0.1:9000", NODE_ENV: "test" }, platform, on() {} },
 		__dirname: path.dirname(mainFile), URL, AbortController,
 		setInterval: (callback: () => void, delay: number) => intervals.push({ callback, delay }),
 		setTimeout() {},

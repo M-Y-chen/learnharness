@@ -10,6 +10,8 @@ import { VisualOutputCard } from "@/components/artifacts/visual-card";
 import { PluginWorkerCard } from "@/components/artifacts/plugin-worker-card";
 import { WorkerResultDetails } from "@/components/artifacts/worker-result-presentation";
 import { TranscriptNote } from "@/components/transcript-entry";
+import { useLocale, useT } from "@/lib/i18n/react.tsx";
+import { translateKnown } from "@/lib/i18n/translate.ts";
 
 /** Space full failure briefs like the other returned artifact cards, not
  * like the short completion line that a successful brief starts with. */
@@ -46,6 +48,8 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
 	restoreDemo?: boolean;
 	onDemoOpen?(id: string, running: boolean): void;
 }) {
+	const t = useT();
+	const locale = useLocale();
 	const { data, failedBrief } = presentation;
 	// The abort steer (2026-09 dock semantics): its message-type part is
 	// data-subagent-aborted (the custom-message scheme — the part, not
@@ -58,14 +62,14 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
 		// learner aborts and do not invent an outcome for an unreadable task.
 		if (typeof aborted?.data?.failure === "string") return (
 			<div data-testid="job-delivery-failure" role="alert" className="space-y-1 rounded-xl border bg-card p-4 text-sm">
-				<p className="font-medium">Background job recovery/delivery failed</p>
-				<p className="whitespace-pre-wrap break-words text-muted-foreground">{aborted.data.failure}</p>
+				<p className="font-medium">{t("Background job recovery/delivery failed")}</p>
+				<p className="whitespace-pre-wrap break-words text-muted-foreground">{translateKnown(locale, aborted.data.failure)}</p>
 			</div>
 		);
 		if (aborted?.data) return <AbortedBadge kind={aborted.data.kind ?? "job"} />;
 		return (
 				<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-				A sub-agent finished, but its result could not be displayed.
+				{t("A sub-agent finished, but its result could not be displayed.")}
 			</div>
 		);
 	}
@@ -76,7 +80,7 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
 		}
 		case "research":
 			return failedBrief ? (
-				<ResearchBriefCard output={data.result} />
+				<ResearchBriefCard output={data.result} t={t} />
 			) : (
 				<ResearchCompleteBadge result={data.result as ResearchResult} />
 			);
@@ -98,11 +102,13 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
  * teacher's wake turn acknowledges the abort in the lesson itself,
  * this just marks what happened. */
 function AbortedBadge({ kind }: { kind: string }) {
+	const t = useT();
+	const locale = useLocale();
 	return (
 		<TranscriptNote testId="job-aborted-badge">
 			<CircleX aria-hidden="true" className="size-3.5 shrink-0" />
-			<span className="font-medium uppercase tracking-wide">{kind}</span>
-			<span>aborted by the learner</span>
+			<span className="font-medium uppercase tracking-wide">{translateKnown(locale, kind)}</span>
+			<span>{t("aborted by the learner")}</span>
 		</TranscriptNote>
 	);
 }
@@ -112,16 +118,17 @@ function AbortedBadge({ kind }: { kind: string }) {
  * the badge marks delivery, the collapsed details carries the full text
  * + consulted pages. */
 function PdfCompleteBadge({ result }: { result: PdfResult }) {
+	const t = useT();
 	// The honest count is READ pages (extract/render — sources v1 split);
 	// the ?? is runtime tolerance for pre-split persisted steers.
 	const readPages = result.pagesRead ?? result.pagesConsulted;
 	return (
 		<WorkerResultDetails testId="pdf-complete-badge" heading={<>
 				<span className="font-medium uppercase tracking-wide">PDF</span>
-				<span>reading complete</span>
+				<span>{t("reading complete")}</span>
 				{readPages.length > 0 && (
 					<span>
-						· read {readPages.length} page{readPages.length === 1 ? "" : "s"}
+						{readPages.length === 1 ? t("· read {n} page", { n: readPages.length }) : t("· read {n} pages", { n: readPages.length })}
 					</span>
 				)}
 			</>}>
@@ -136,13 +143,14 @@ function PdfCompleteBadge({ result }: { result: PdfResult }) {
  * affordance): full markdown + sources, one click away, no extra fetch —
  * the artifact part in the record is the single source of truth. */
 function ResearchCompleteBadge({ result }: { result: ResearchResult }) {
+	const t = useT();
 	return (
 		<WorkerResultDetails testId="research-complete-badge" heading={<>
-				<span className="font-medium uppercase tracking-wide">Research</span>
-				<span>complete</span>
-				{result.sources.length > 0 && <span>· {result.sources.length} sources</span>}
+				<span className="font-medium uppercase tracking-wide">{t("Research")}</span>
+				<span>{t("complete")}</span>
+				{result.sources.length > 0 && <span>{t("· {n} sources", { n: result.sources.length })}</span>}
 			</>}>
-			<ResearchBriefCard output={result} />
+			<ResearchBriefCard output={result} t={t} />
 		</WorkerResultDetails>
 	);
 }

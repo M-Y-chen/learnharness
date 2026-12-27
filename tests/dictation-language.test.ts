@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { BATCH_DICTATION_LANGUAGES, DICTATION_LANGUAGES, batchDictationLanguageHint, deepgramListenUrl, isDictationLanguage } from "../src/core/dictation.ts";
+import { BATCH_DICTATION_LANGUAGES, DICTATION_ENGINES, DICTATION_LANGUAGES, batchDictationLanguageHint, deepgramListenUrl, isDictationLanguage, selectedDictationEngine } from "../src/core/dictation.ts";
 import { sanitizeUserSettings } from "../src/core/settings.ts";
 import { resolveSettings } from "../src/core/settings-resolution.ts";
 import { parseDictationSettingsBody } from "../src/server/settings-body.ts";
@@ -104,4 +104,22 @@ it("the section route persists language independently and rejects unsupported va
 	}), { params: Promise.resolve({ section: "general" }) });
 	assert.equal(general.status, 200);
 	assert.deepEqual(readSettings(), { ...saved, general: { autoUpdate: true } }, "auto-update cannot erase dictation language");
+});
+
+describe("Dictation engine selection (local SenseVoice default)", () => {
+	it("offers SenseVoice as an on-device engine next to Parakeet", () => {
+		assert.deepEqual(DICTATION_ENGINES.map((engine) => engine.id), ["deepgram", "parakeet", "sensevoice", "custom", "openai", "groq"]);
+		assert.deepEqual(DICTATION_ENGINES.find((engine) => engine.id === "sensevoice"), { id: "sensevoice", label: "SenseVoice (on-device)" });
+	});
+
+	it("keeps the upstream null default and only falls back to a local engine when one is requested", () => {
+		assert.equal(selectedDictationEngine(undefined, false), null);
+		assert.equal(selectedDictationEngine(undefined, true), "deepgram");
+		assert.equal(selectedDictationEngine(undefined, false, "sensevoice"), "sensevoice");
+		// A legacy Deepgram key still wins over the localized local default.
+		assert.equal(selectedDictationEngine(undefined, true, "sensevoice"), "deepgram");
+		// An explicit saved choice always wins, including one that is not local.
+		assert.equal(selectedDictationEngine("parakeet", false, "sensevoice"), "parakeet");
+		assert.equal(selectedDictationEngine("openai", true, "sensevoice"), "openai");
+	});
 });

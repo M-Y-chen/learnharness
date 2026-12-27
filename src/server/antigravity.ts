@@ -1,5 +1,7 @@
 import { antigravityEnabled, refreshAntigravityCatalog } from "./antigravity-config.ts";
 import { subscriptionRequestOrigin } from "./web-subscription-http.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 /** Explicit Settings check: bypass cached installation and model metadata. */
 export async function antigravityInstallationStatus(force = true) {
@@ -19,8 +21,8 @@ export async function antigravityInstallationResponse(
 		|| request.headers.get("x-learnharness-antigravity") !== "1"
 		|| request.headers.get("sec-fetch-site") === "cross-site"
 		|| (supplied !== null && supplied !== origin)) {
-		return Response.json({ error: "Antigravity checks require a same-origin LearnHarness request." }, { status: 403, headers });
+		return Response.json({ error: translate(currentUiLocale(), "Antigravity checks require a same-origin LearnHarness request.") }, { status: 403, headers });
 	}
-	if (!enabled()) return Response.json({ error: "Antigravity is disabled." }, { status: 403, headers });
+	if (!enabled()) return Response.json({ error: translate(currentUiLocale(), "Antigravity is disabled.") }, { status: 403, headers });
 	return Response.json(await inspect(new URL(request.url).searchParams.get("refresh") !== "cached"), { headers });
 }

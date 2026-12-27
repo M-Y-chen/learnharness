@@ -4,6 +4,8 @@ import { inspectAntigravityInstallation } from "../agent/antigravity/installatio
 import { ANTIGRAVITY_MINIMUM_VERSION, type AntigravityStatus } from "../core/contracts/antigravity.ts";
 import { settingsStore } from "../store/settings.ts";
 import { initAuthEnv } from "./keys.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 /** Fresh admission state, not a process-wide cache. */
 export function antigravityEnabled(): boolean {
@@ -51,8 +53,6 @@ export function antigravityCatalogError(): string | undefined {
 
 const SUCCESS_TTL_MS = 5 * 60_000;
 const FAILURE_TTL_MS = 15_000;
-const DISCOVERY_ERROR = "Could not discover Antigravity models. Check that the installed CLI is signed in, then try again.";
-
 /** Only an enabled provider can initiate discovery. Keep credentials and
  * metadata in their owning CLI; this process caches only the advertised
  * model list and a sanitized installation/discovery status. */
@@ -88,7 +88,7 @@ export async function refreshAntigravityCatalog({ force = false }: { force?: boo
 				if (!models.length) throw new Error("No models");
 				status = { ...status, modelCount: models.length };
 			} catch (error) {
-				status = { ...status, catalogError: error instanceof AntigravityCatalogRetirementError ? error.message : DISCOVERY_ERROR };
+				status = { ...status, catalogError: error instanceof AntigravityCatalogRetirementError ? error.message : translate(currentUiLocale(), "Could not discover Antigravity models. Check that the installed CLI is signed in, then try again.") };
 			}
 		}
 		// A disabled or changed installation must not publish a late result.

@@ -45,6 +45,8 @@ import { messageMarkdown } from "./session-markdown.ts";
 import { answeredOptionLetters } from "./answer-presentation.ts";
 import { displayedOptionLetter, questionDisplayOptions, type QuestionAnswerData } from "./question-core.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
 import { parseQuestionInput } from "./tool-parts.ts";
 import { readPluginQuestionMessageAnnotation, readPluginQuestionAnswer, readPluginQuestionCancellation, pluginQuestionNeedsReveal } from "./plugin-questions.ts";
 import { pluginProblemForCall, readPluginProblemSubmission } from "./plugin-problems.ts";
@@ -260,7 +262,7 @@ export function parseSideAnchor(raw: unknown): SideChatAnchor {
 }
 
 /** Parse the ask route's body. Throws SideChatInputError on bad shapes. */
-export function parseSideAskInput(raw: unknown): SideAskInput {
+export function parseSideAskInput(raw: unknown, locale: Locale = "en"): SideAskInput {
 	if (!raw || typeof raw !== "object") throw new SideChatInputError("body must be an object");
 	const body = raw as Record<string, unknown>;
 	if (body.requestId !== undefined && (typeof body.requestId !== "string" || !ID_RE.test(body.requestId))) throw new SideChatInputError("requestId is invalid");
@@ -272,13 +274,13 @@ export function parseSideAskInput(raw: unknown): SideAskInput {
 	}
 	const text = typeof body.text === "string" ? body.text.trim() : "";
 	if (!text) throw new SideChatInputError("text must be a non-empty string");
-	if (text.length > SIDE_QUESTION_MAX_CHARS) throw new SideChatInputError(`text exceeds ${SIDE_QUESTION_MAX_CHARS} characters`);
+	if (text.length > SIDE_QUESTION_MAX_CHARS) throw new SideChatInputError(translate(locale, "text exceeds {max} characters", { max: SIDE_QUESTION_MAX_CHARS }));
 	const quotesRaw = body.quotes ?? [];
 	if (!Array.isArray(quotesRaw) || quotesRaw.some((q) => typeof q !== "string")) {
 		throw new SideChatInputError("quotes must be an array of strings");
 	}
 	const quotes = (quotesRaw as string[]).map((q) => q.trim()).filter(Boolean);
-	if (quotes.length > SIDE_QUOTES_MAX) throw new SideChatInputError(`at most ${SIDE_QUOTES_MAX} quotes per question`);
+	if (quotes.length > SIDE_QUOTES_MAX) throw new SideChatInputError(translate(locale, "at most {max} quotes per question", { max: SIDE_QUOTES_MAX }));
 	const quoteCitations = body.quoteCitations;
 	if (quoteCitations !== undefined) {
 		if (!Array.isArray(quoteCitations) || quoteCitations.length !== quotes.length || quotes.length !== quotesRaw.length) throw new SideChatInputError("quoteCitations must match the quotes");

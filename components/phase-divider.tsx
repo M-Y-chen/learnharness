@@ -1,10 +1,8 @@
+"use client";
+
 import type { Phase3 } from "@/src/core";
 import { TranscriptCut } from "@/components/transcript-entry";
-
-const DIVIDER_LABEL = {
-	plan: "Planning",
-	teach: "Teaching",
-};
+import { useT } from "@/lib/i18n/react.tsx";
 
 /**
  * The transcript boundary: a monochrome dotted rule at the message where
@@ -15,11 +13,12 @@ const DIVIDER_LABEL = {
  * after the start).
  */
 export function PhaseDivider({ phase, nodeCount }: { phase: Phase3; nodeCount?: number }) {
+	const t = useT();
 	if (phase === "probe") return null;
 	const label =
 		phase === "plan" && nodeCount
-			? `Plan · ${nodeCount} node${nodeCount === 1 ? "" : "s"}`
-			: DIVIDER_LABEL[phase];
+			? (nodeCount === 1 ? t("Plan · {n} node", { n: nodeCount }) : t("Plan · {n} nodes", { n: nodeCount }))
+			: phase === "plan" ? t("Planning") : t("Teaching");
 	return <TranscriptCut testId={`phase-divider-${phase}`}>{label}</TranscriptCut>;
 }
 

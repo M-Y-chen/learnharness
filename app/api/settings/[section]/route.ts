@@ -37,6 +37,7 @@ import {
 	clampChatLevel,
 	clampModelsLevels,
 	clearCustomSttKey,
+	currentUiLocale,
 	effectiveSettings,
 	fileAccessConfigurationError,
 	promptOverrides,
@@ -46,25 +47,28 @@ import {
 	validateChatSettings,
 	validateModelsSettings,
 	writeSettingsRecord,
+	type Locale,
 	type SettingsBodyResult,
 } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export const dynamic = "force-dynamic";
 
 /** One parser, result type erased to the common envelope. */
-type AnySectionParser = (body: unknown) => SettingsBodyResult<unknown>;
+type AnySectionParser = (body: unknown, locale?: Locale) => SettingsBodyResult<unknown>;
 
 export async function PUT(request: Request, ctx: { params: Promise<{ section: string }> }) {
 	const { section } = await ctx.params;
+	const locale = currentUiLocale();
 	const parser = (SETTINGS_SECTIONS as Record<string, AnySectionParser>)[section];
 	if (!parser) {
 		return Response.json(
-			{ error: `unknown settings section "${section}"`, supported: Object.keys(SETTINGS_SECTIONS) },
+			{ error: translate(locale, "unknown settings section \"{section}\"", { section }), supported: Object.keys(SETTINGS_SECTIONS) },
 			{ status: 404 },
 		);
 	}
 	const body = await request.json().catch(() => null);
-	const parsed = parser(body);
+	const parsed = parser(body, locale);
 	if (!parsed.ok) {
 		return Response.json({ error: parsed.error }, { status: 400 });
 	}
@@ -97,7 +101,7 @@ export async function PUT(request: Request, ctx: { params: Promise<{ section: st
 		const theme = appearance.theme;
 		if (theme !== undefined && !isBuiltinThemeId(theme) && themeStore.readTheme(theme) === null) {
 			if (theme !== record.appearance?.theme) {
-				return Response.json({ error: `unknown theme "${theme}"` }, { status: 400 });
+				return Response.json({ error: translate(locale, "unknown theme \"{theme}\"", { theme }) }, { status: 400 });
 			}
 			appearance.theme = "default";
 		}
@@ -151,7 +155,7 @@ export async function PUT(request: Request, ctx: { params: Promise<{ section: st
 			// settings write fails or the old URL is subsequently restored.
 			clearCustomSttKey();
 		} catch {
-			return Response.json({ error: "Unable to clear the previous custom transcription credential." }, { status: 500 });
+			return Response.json({ error: translate(locale, "Unable to clear the previous custom transcription credential.") }, { status: 500 });
 		}
 	}
 	const stored = writeSettingsRecord(next);

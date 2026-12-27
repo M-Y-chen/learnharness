@@ -5,6 +5,8 @@ import type { PluginFrontendManager, RegisteredPageWindowSource } from "./plugin
 import { findCurrentSurfaceBoundary, requireSurfaceBoundary, type SurfaceBoundary } from "./plugin-surface-targets";
 import type { PluginUiStore } from "./plugin-ui-host";
 import { panelIdentityKey, rightPanelLayouts, type PanelIntent } from "./right-panel-layout";
+import type { Locale } from "@/lib/i18n/locale.ts";
+import { translate } from "@/lib/i18n/translate.ts";
 
 interface Opening {
 	readonly source: RegisteredPageWindowSource;
@@ -102,15 +104,15 @@ function openWindow(ui: PluginUiStore, boundary: SurfaceBoundary, source: Regist
 	return opening;
 }
 
-export function openRegisteredPageWindow(ui: PluginUiStore, source: RegisteredPageWindowSource, target?: PluginSurfaceTarget) {
-	const boundary = requireSurfaceBoundary(target ?? findCurrentSurfaceBoundary(document)?.target);
+export function openRegisteredPageWindow(ui: PluginUiStore, source: RegisteredPageWindowSource, target?: PluginSurfaceTarget, locale: Locale = "en") {
+	const boundary = requireSurfaceBoundary(target ?? findCurrentSurfaceBoundary(document)?.target, locale);
 	const opening = openWindow(ui, boundary, source, true);
-	if (!opening) throw new Error("Page window target is no longer active");
+	if (!opening) throw new Error(translate(locale, "Page window target is no longer active"));
 	return Object.freeze({ dispose: opening.dispose });
 }
 
-export function closeRegisteredPageWindow(source: RegisteredPageWindowSource, target?: PluginSurfaceTarget): void {
-	const boundary = target === undefined ? findCurrentSurfaceBoundary(document) : requireSurfaceBoundary(target);
+export function closeRegisteredPageWindow(source: RegisteredPageWindowSource, target?: PluginSurfaceTarget, locale: Locale = "en"): void {
+	const boundary = target === undefined ? findCurrentSurfaceBoundary(document) : requireSurfaceBoundary(target, locale);
 	if (!boundary?.stack?.isConnected) return;
 	const opening = pages.get(boundary)?.get(panelIdentityKey(windowId(source)));
 	if (opening?.source === source) opening.dispose();

@@ -3,6 +3,7 @@ import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type Static, type TSchema } from "typebox";
 import { toToolResult } from "../tool-execute.ts";
+import { withLanguagePolicy } from "../../../lib/i18n/language-policy.ts";
 import type { ModelRole } from "../../../config.ts";
 import {
 	FACTORY_SETTINGS,
@@ -515,7 +516,7 @@ function runExtractor(
 		parameters: sessionFindingsSchema,
 		fill: fillFindings,
 		validate: (value) => validateSessionAnchors(value, batchIds) ?? validateFindingsChains(value, existingIds),
-		systemPrompt: EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: withLanguagePolicy(EXTRACTOR_INSTRUCTIONS),
 		prompt,
 		engine,
 		signal,
@@ -546,7 +547,7 @@ function runNotesExtractor(
 		parameters: findingsSchema,
 		fill: fillNotesFindings,
 		validate: (value) => validateFindingsChains(value, existingIds),
-		systemPrompt: NOTES_EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: withLanguagePolicy(NOTES_EXTRACTOR_INSTRUCTIONS),
 		prompt,
 		engine,
 		signal,
@@ -603,7 +604,7 @@ function runAuditor(
 		toolDescription: "Submit the identity verdicts ONLY (links) — never the propositions themselves.",
 		parameters: auditSchema,
 		fill: fillAudit,
-		systemPrompt: AUDITOR_INSTRUCTIONS,
+		systemPrompt: withLanguagePolicy(AUDITOR_INSTRUCTIONS),
 		prompt,
 		engine,
 		signal,
@@ -1758,4 +1759,3 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 
 	return { startExtraction, runExtraction, importNotes };
 }
-

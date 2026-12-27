@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CodingTestResult, CodingTests } from "./test-result.ts";
+import { english, type Translate } from "./i18n.ts";
 
 const TIMEOUT_MS = 30_000;
 const OUTPUT_LIMIT = 64 * 1024;
@@ -49,6 +50,7 @@ async function observeProcess(
   cwd: string,
   tests: CodingTests,
   signal?: AbortSignal,
+  t: Translate = english,
 ): Promise<CodingTestResult> {
   checkAbort(signal);
   const stdout = capture();
@@ -72,7 +74,7 @@ async function observeProcess(
     });
   } catch (error) {
     checkAbort(signal);
-    return result("error", null, `Could not launch test process: ${errorMessage(error)}`);
+    return result("error", null, t("Could not launch test process: {detail}", { detail: errorMessage(error) }));
   }
 
   return new Promise<CodingTestResult>((resolve, reject) => {
@@ -113,10 +115,10 @@ async function observeProcess(
         try {
           await terminate();
           checkAbort(signal);
-          if (timedOut) resolve(result("error", exitCode, "Test process exceeded the 30 second timeout"));
-          else if (launchError) resolve(result("error", null, `Could not launch test process: ${launchError.message}`));
-          else if (exitSignal !== null) resolve(result("error", exitCode, `Test process terminated by signal ${exitSignal}`));
-          else if (exitCode === null) resolve(result("error", null, "Test process exited without an exit code"));
+          if (timedOut) resolve(result("error", exitCode, t("Test process exceeded the 30 second timeout")));
+          else if (launchError) resolve(result("error", null, t("Could not launch test process: {detail}", { detail: launchError.message })));
+          else if (exitSignal !== null) resolve(result("error", exitCode, t("Test process terminated by signal {signal}", { signal: exitSignal })));
+          else if (exitCode === null) resolve(result("error", null, t("Test process exited without an exit code")));
           else resolve(result(exitCode === 0 ? "passed" : "failed", exitCode));
         } catch (error) { reject(error); }
         finally { signal?.removeEventListener("abort", onAbort); }
@@ -168,12 +170,13 @@ async function observeProcess(
 }
 
 /** Run the teacher's process recipe verbatim, without interpreting its language. */
-export async function runTests({ dataDirectory, questionId, answer, tests, signal }: {
+export async function runTests({ dataDirectory, questionId, answer, tests, signal, t = english }: {
   dataDirectory: string;
   questionId: string;
   answer: string;
   tests: CodingTests;
   signal?: AbortSignal;
+  t?: Translate;
 }): Promise<CodingTestResult> {
   checkAbort(signal);
   if (!questionId || questionId === "." || questionId === ".." || /[/\\\0]/u.test(questionId) || path.isAbsolute(questionId)) {
@@ -192,7 +195,7 @@ export async function runTests({ dataDirectory, questionId, answer, tests, signa
     checkAbort(signal);
     await writeFile(path.join(workspace, "answer.txt"), answer, "utf8");
     checkAbort(signal);
-    return await observeProcess(workspace, tests, signal);
+    return await observeProcess(workspace, tests, signal, t);
   } finally {
     try {
       if (workspace !== undefined) await rm(workspace, { recursive: true, force: true });

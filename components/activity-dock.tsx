@@ -7,6 +7,11 @@ import type { CallUsage, JobKind, JobRecord } from "@/src/core";
 import { isModelsRefusal, isProviderKeyRefusal, subscriptionLabel, subscriptionLabels } from "@/src/core";
 import { formatTokens, planCostLabel } from "@/components/usage-format";
 import { useServerEvent, useServerResync } from "@/components/server-events";
+import { createTranslate, useLocale, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
+import { translateKnown } from "@/lib/i18n/translate.ts";
+import { activityLabel } from "@/components/artifacts/activity-label";
+
+const english = createTranslate("en");
 
 /**
  * THE BACKGROUND-AGENTS SECTION (owner, sidebar round — the successor of
@@ -212,7 +217,7 @@ export interface ActivityBlob {
 }
 
 /** Merge the feed into one oldest-first blob list (the stable blob order). */
-export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
+export function toBlobs(feed: ActivityFeed, t: TranslateFunction = english): ActivityBlob[] {
 	const blobs: ActivityBlob[] = feed.jobs.map((job) => {
 		const usage = job.usage;
 		let context: ActivityBlob["context"] = null;
@@ -240,7 +245,7 @@ export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
 			id: job.id,
 			process: "job",
 			jobKind: job.kind,
-			title: job.kind === "plugin" ? job.plugin?.label || job.plugin?.toolName || "Plugin worker" : job.title,
+			title: job.kind === "plugin" ? job.plugin?.label || job.plugin?.toolName || t("Plugin worker") : job.title,
 			chatId: job.chatId,
 			sessionId: job.chatId,
 			startedAt: Date.parse(job.createdAt) || 0,
@@ -253,9 +258,9 @@ export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
 			// 66dbea9): a pinned model whose key is gone reads as the key
 			// being needed, same quiet tone.
 			activity: isModelsRefusal(job.error)
-				? "needs model setup"
+				? t("needs model setup")
 				: isProviderKeyRefusal(job.error)
-					? "needs a provider key"
+					? t("needs a provider key")
 					: (job.activity ?? ""),
 			model: usage?.model,
 			steps: usage?.steps,
@@ -270,7 +275,7 @@ export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
 			context: task.contextLimit !== null && last?.inputTokens !== undefined
 				? { used: last.inputTokens + (last.outputTokens ?? 0) + (last.cacheReadTokens ?? 0) + (last.cacheWriteTokens ?? 0), limit: task.contextLimit }
 				: null,
-			activity: task.activity ?? task.status,
+			activity: task.activity ?? (task.status === "running" ? t("running") : t("queued")),
 			model: task.usage?.model ?? `${task.model.provider}:${task.model.id}`,
 			steps: task.usage?.steps,
 		});
@@ -294,12 +299,12 @@ export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
 }
 
 /** Elapsed as a compact ticking string: 45s / 3m 04s / 1h 12m. */
-export function formatElapsed(ms: number): string {
+export function formatElapsed(ms: number, t: TranslateFunction = english): string {
 	const s = Math.max(0, Math.floor(ms / 1000));
-	if (s < 60) return `${s}s`;
+	if (s < 60) return t("{s}s", { s });
 	const m = Math.floor(s / 60);
-	if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
-	return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+	if (m < 60) return t("{m}m {s}s", { m, s: String(s % 60).padStart(2, "0") });
+	return t("{h}h {m}m", { h: Math.floor(m / 60), m: String(m % 60).padStart(2, "0") });
 }
 
 // ─── The section (the sidebar's bottom strip) ─────────────────────────────────
@@ -327,10 +332,11 @@ const KIND_ICON: Record<JobKind, typeof SearchIcon> = {
 type AbortState = "pending" | "failed";
 
 export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
+	const t = useT();
 	const ctx = useContext(ActivityContext);
 	const feed = feedProp ?? ctx.feed;
 	const refresh = ctx.refresh;
-	const blobs = useMemo(() => toBlobs(feed), [feed]);
+	const blobs = useMemo(() => toBlobs(feed, t), [feed, t]);
 	const [openBlob, setOpenBlob] = useState<string | null>(null); // detail, inline-expanded
 	const [abortStates, setAbortStates] = useState<Record<string, AbortState>>({});
 	const now = useNow(blobs.length > 0);
@@ -385,9 +391,9 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 		<section data-testid="activity-section" className="border-t border-border px-3 pb-3 pt-2">
 			<div className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
 				<ActivityIcon className="size-3" />
-				Background agents
+				{t("Background agents")}
 				{blobs.length > 0 && (
-					<span className="ml-auto tabular-nums" data-testid="activity-total-cost" title="Total running cost (inferred)">
+					<span className="ml-auto tabular-nums" data-testid="activity-total-cost" title={t("Total running cost (inferred)")}>
 						{planCostLabel(totalCost, subscriptionLabels(blobs.map((blob) => blob.model)))}
 				</span>
 				)}
@@ -427,21 +433,24 @@ function ActivityBlobRow({
 	abortState: AbortState | undefined;
 	onAbort: () => void;
 }) {
+	const t = useT();
+	const locale = useLocale();
 	const Icon = blob.process === "extraction" ? WaypointsIcon : (blob.jobKind && KIND_ICON[blob.jobKind]) || BotIcon;
+	const phaseLabel = blob.phase ? translateKnown(locale, blob.phase) : t("running");
 	const label =
 		blob.process === "extraction"
-			? `Extraction — ${blob.phase ?? "running"}`
+			? t("Extraction — {phase}", { phase: phaseLabel })
 			: blob.jobKind === "research"
-				? "Researcher"
+				? t("Researcher")
 				: blob.jobKind === "demo"
-					? "Demo builder"
+					? t("Demo builder")
 					: blob.jobKind === "visual"
-						? "Figure maker"
+						? t("Figure maker")
 						: blob.jobKind === "pdf"
-							? "PDF reader"
+							? t("PDF reader")
 							: blob.jobKind === "plugin"
-								? "Plugin worker"
-								: "Sub-agent";
+								? t("Plugin worker")
+								: t("Sub-agent");
 	return (
 		<div
 			data-testid={`activity-blob-${blob.process}`}
@@ -461,8 +470,8 @@ function ActivityBlobRow({
 							{blob.title}
 						</span>
 						{blob.activity ? (
-							<span className="block truncate text-muted-foreground" title={blob.activity}>
-								{blob.activity}
+							<span className="block truncate text-muted-foreground" title={activityLabel(blob.activity, locale)}>
+								{activityLabel(blob.activity, locale)}
 							</span>
 						) : (
 							<span className="block truncate text-muted-foreground/80">{label}</span>
@@ -470,7 +479,7 @@ function ActivityBlobRow({
 					</span>
 					<span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
 						<span data-testid="activity-blob-cost">{planCostLabel(blob.cost, subscriptionLabel(blob.model))}</span>
-						<span data-testid="activity-blob-elapsed">{formatElapsed(now - blob.startedAt)}</span>
+						<span data-testid="activity-blob-elapsed">{formatElapsed(now - blob.startedAt, t)}</span>
 					</span>
 				</button>
 				{/* The explicit END always on the blob's face (SCOPE) — the popover
@@ -481,8 +490,8 @@ function ActivityBlobRow({
 					data-testid="activity-abort"
 					onClick={onAbort}
 					disabled={abortState !== undefined}
-					title={abortState === "failed" ? "Abort failed — try again" : "End this background process"}
-					aria-label={`End ${label} in ${blob.title}`}
+					title={abortState === "failed" ? t("Abort failed — try again") : t("End this background process")}
+					aria-label={t("End {label} in {title}", { label, title: blob.title })}
 					className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
 				>
 					<SquareIcon className="size-3" />
@@ -498,19 +507,19 @@ function ActivityBlobRow({
 						<Icon className="size-3.5 text-muted-foreground" />
 						<span className="font-medium">{label}</span>
 						<span className="ml-auto tabular-nums text-muted-foreground">
-							{formatElapsed(now - blob.startedAt)}
+							{formatElapsed(now - blob.startedAt, t)}
 						</span>
 					</div>
 					<div className="flex flex-col gap-1 text-muted-foreground">
 						{blob.activity && <div className="break-words">{blob.activity}</div>}
 						<div className="flex justify-between gap-2">
-							<span>Cost</span>
+							<span>{t("Cost")}</span>
 							<span className="tabular-nums text-card-foreground">
 								{planCostLabel(blob.cost, subscriptionLabel(blob.model))}
 							</span>
 						</div>
 						<div className="flex justify-between gap-2">
-							<span>Context</span>
+							<span>{t("Context")}</span>
 							<span className="tabular-nums text-card-foreground" data-testid="activity-blob-context">
 								{blob.context === null
 									? "—"
@@ -519,25 +528,25 @@ function ActivityBlobRow({
 						</div>
 						{blob.model && (
 							<div className="flex justify-between gap-2">
-								<span>Model</span>
+								<span>{t("Model")}</span>
 								<span className="truncate text-card-foreground">{blob.model}</span>
 							</div>
 						)}
 						{blob.steps !== undefined && (
 							<div className="flex justify-between gap-2">
-								<span>Steps</span>
+								<span>{t("Steps")}</span>
 								<span className="tabular-nums text-card-foreground">{blob.steps}</span>
 							</div>
 						)}
 						{blob.sessionId && (
 							<a href={`/chat/${encodeURIComponent(blob.sessionId)}`} className="text-primary hover:underline">
-								Open session →
+								{t("Open session →")}
 							</a>
 						)}
 					</div>
 					<div className="mt-2 text-muted-foreground/80">
-					{abortState === "failed" && "Abort failed — try again"}
-					{abortState === "pending" && "Stopping…"}
+					{abortState === "failed" && t("Abort failed — try again")}
+					{abortState === "pending" && t("Stopping…")}
 				</div>
 				</div>
 			)}

@@ -1,5 +1,6 @@
 import type { ImageContent, Message, TextContent, Tool } from "@earendil-works/pi-ai";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
+import { withLanguagePolicy } from "../../../lib/i18n/language-policy.ts";
 
 import { CLAUDE_CODE_API, CLAUDE_CODE_PROVIDER } from "./constants.ts";
 import { toolNameToMcp } from "./tool-bridge.ts";
@@ -130,7 +131,10 @@ export function toClaudeInput(messages: Message[]): ClaudeInput {
 	const tools = getCurrentTools(messages);
 
 	return {
-		systemPrompt: getCurrentSystemPrompt(messages),
+		// The CLI receives this file as --system-prompt-file. Re-assert the output
+		// language rule last (idempotent; English mode is a byte-identical no-op)
+		// so every Claude Code call carries it even if a future caller forgot.
+		systemPrompt: withLanguagePolicy(getCurrentSystemPrompt(messages)),
 		tools,
 		userContent: toUserContent(conversation, tools),
 	};

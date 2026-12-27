@@ -14,17 +14,19 @@
  * keys return FORBIDDEN here.
  */
 import { isIP } from "node:net";
-import { keyValue } from "@/src/server";
+import { currentUiLocale, keyValue } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
+import type { Locale } from "@/lib/i18n/locale.ts";
 
 /** Map an upstream Deepgram /auth/grant non-OK response to an actionable client message. */
-function formatTokenGrantError(status: number, detail: string): string {
+function formatTokenGrantError(status: number, detail: string, locale: Locale): string {
 	if (status === 403) {
-		return "Deepgram rejected token minting (403 Forbidden): check that your API key has the Member role (or higher) in the Deepgram console, as required to mint temporary dictation tokens.";
+		return translate(locale, "Deepgram rejected token minting (403 Forbidden): check that your API key has the Member role (or higher) in the Deepgram console, as required to mint temporary dictation tokens.");
 	}
 	if (status === 401) {
-		return "Deepgram rejected authentication (401): check your Deepgram API key in Settings → Providers → Dictation and replace it if invalid or revoked.";
+		return translate(locale, "Deepgram rejected authentication (401): check your Deepgram API key in Settings → Providers → Dictation and replace it if invalid or revoked.");
 	}
-	return `Deepgram token grant failed (${status}): ${detail.slice(0, 200)}`;
+	return translate(locale, "Deepgram token grant failed ({status}): {detail}", { status, detail: detail.slice(0, 200) });
 }
 
 const NETWORK_CODES = new Set([
@@ -52,10 +54,11 @@ function formatConnectFailures(cause: unknown): string[] {
 }
 
 export async function GET() {
+	const locale = currentUiLocale();
 	const key = keyValue("DEEPGRAM_API_KEY");
 	if (!key) {
 		return Response.json(
-			{ message: "No DEEPGRAM_API_KEY — add it to auth.json (desktop) or .env.local (dev)." },
+			{ message: translate(locale, "No DEEPGRAM_API_KEY — add it to auth.json (desktop) or .env.local (dev).") },
 			{ status: 503 },
 		);
 	}
@@ -69,18 +72,18 @@ export async function GET() {
 		if (!res.ok) {
 			const detail = await res.text();
 			return Response.json(
-				{ message: formatTokenGrantError(res.status, detail) },
+				{ message: formatTokenGrantError(res.status, detail, locale) },
 				{ status: 502 },
 			);
 		}
 		const data = (await res.json()) as { access_token?: string };
 		if (!data.access_token) {
-			return Response.json({ message: "Deepgram grant returned no token" }, { status: 502 });
+			return Response.json({ message: translate(locale, "Deepgram grant returned no token") }, { status: 502 });
 		}
 		return Response.json({ token: data.access_token });
 	} catch (error) {
 		const detail = error instanceof Error ? formatConnectFailures(error.cause).join(", ") : "";
-		const message = detail ? `Deepgram unreachable (${detail})` : "Deepgram unreachable";
+		const message = detail ? translate(locale, "Deepgram unreachable ({detail})", { detail }) : translate(locale, "Deepgram unreachable");
 		console.error(`[stt] ${message}`);
 		return Response.json({ message }, { status: 502 });
 	}

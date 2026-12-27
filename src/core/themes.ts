@@ -13,6 +13,8 @@
  */
 
 import type { AppearanceSettings } from "./settings.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
 
 /** The variant on screen: the `dark`/`light` class on <html>. */
 export type ThemeMode = "dark" | "light";
@@ -85,19 +87,19 @@ function isHex(value: unknown): value is string {
 
 /** Validate an imported theme: `{ ok: false, error }` names the first bad
  *  field so the import card can say what is wrong. Unknown keys drop. */
-export function parseThemeFile(raw: unknown): { ok: true; theme: ThemeFile } | { ok: false, error: string } {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "theme must be a JSON object" };
+export function parseThemeFile(raw: unknown, locale: Locale = "en"): { ok: true; theme: ThemeFile } | { ok: false, error: string } {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: translate(locale, "theme must be a JSON object") };
 	const r = raw as Record<string, unknown>;
-	if (typeof r.name !== "string" || !r.name.trim()) return { ok: false, error: "name must be a non-empty string" };
-	if (!themeIdFromName(r.name)) return { ok: false, error: "name must contain a letter or digit" };
-	if (r.mode !== "dark" && r.mode !== "light") return { ok: false, error: 'mode must be "dark" or "light"' };
+	if (typeof r.name !== "string" || !r.name.trim()) return { ok: false, error: translate(locale, "name must be a non-empty string") };
+	if (!themeIdFromName(r.name)) return { ok: false, error: translate(locale, "name must contain a letter or digit") };
+	if (r.mode !== "dark" && r.mode !== "light") return { ok: false, error: translate(locale, "mode must be \"dark\" or \"light\"") };
 	if (!r.colors || typeof r.colors !== "object" || Array.isArray(r.colors)) {
-		return { ok: false, error: "colors must be an object" };
+		return { ok: false, error: translate(locale, "colors must be an object") };
 	}
 	const c = r.colors as Record<string, unknown>;
 	const colors = {} as ThemeColors;
 	for (const key of THEME_COLOR_KEYS) {
-		if (!isHex(c[key])) return { ok: false, error: `colors.${key} must be a #hex color` };
+		if (!isHex(c[key])) return { ok: false, error: translate(locale, "colors.{key} must be a #hex color", { key }) };
 		colors[key] = c[key];
 	}
 	return { ok: true, theme: { name: r.name.trim(), mode: r.mode, colors } };

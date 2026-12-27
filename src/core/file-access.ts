@@ -1,3 +1,6 @@
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+
 /** Non-secret, user-wide learner-source preferences. Absence means OFF;
  * an explicitly restricted empty list means no learner-source access. */
 export interface FileAccessSettings {
@@ -17,22 +20,22 @@ export type FileAccessSettingsResult =
 
 /** Security-sensitive preferences use the SAME strict read/write parser:
  * malformed policy must not disappear into a default-unrestricted value. */
-export function parseFileAccessSettings(raw: unknown): FileAccessSettingsResult {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "fileAccess must be an object" };
+export function parseFileAccessSettings(raw: unknown, locale: Locale = "en"): FileAccessSettingsResult {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: translate(locale, "fileAccess must be an object") };
 	const value = raw as Record<string, unknown>;
 	if (Object.keys(value).some((key) => key !== "restricted" && key !== "folders")) {
-		return { ok: false, error: "fileAccess contains unsupported fields" };
+		return { ok: false, error: translate(locale, "fileAccess contains unsupported fields") };
 	}
 	if (value.restricted !== undefined && typeof value.restricted !== "boolean") {
-		return { ok: false, error: "fileAccess.restricted must be a boolean" };
+		return { ok: false, error: translate(locale, "fileAccess.restricted must be a boolean") };
 	}
 	if (value.folders !== undefined && !Array.isArray(value.folders)) {
-		return { ok: false, error: "fileAccess.folders must be an array" };
+		return { ok: false, error: translate(locale, "fileAccess.folders must be an array") };
 	}
 	const folders: string[] = [];
 	for (const entry of (value.folders ?? []) as unknown[]) {
 		if (typeof entry !== "string" || !isFileAccessFolder(entry.trim())) {
-			return { ok: false, error: "fileAccess.folders entries must be absolute paths (or start with ~/), without NUL characters" };
+			return { ok: false, error: translate(locale, "fileAccess.folders entries must be absolute paths (or start with ~/), without NUL characters") };
 		}
 		const folder = entry.trim();
 		if (!folders.includes(folder)) folders.push(folder);

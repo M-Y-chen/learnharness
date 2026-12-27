@@ -1,24 +1,26 @@
-import { chatRecordTarget, classifyChatSessionKind, compactionInFlight, deleteChatSession, getChat, getPluginHost, isTurnRunning, sessionCoverageOf, sessionCost, sessionKindStatus, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, pluginProblemAvailabilityOf, projectChatClientMessages, projectNativePoseMessages, sideChats } from "@/src/server";
+import { chatRecordTarget, classifyChatSessionKind, compactionInFlight, currentUiLocale, deleteChatSession, getChat, getPluginHost, isTurnRunning, sessionCoverageOf, sessionCost, sessionKindStatus, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, pluginProblemAvailabilityOf, projectChatClientMessages, projectNativePoseMessages, sideChats } from "@/src/server";
 import { pendingPluginQuestionOf, activeProblemOf } from "@/src/core";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
+	const locale = currentUiLocale();
 	if (new URL(req.url).searchParams.get("view") === "stats") {
 		// Stats refreshes don't adopt history or need plugin availability.
 		const chat = getChat(id);
 		return chat ? Response.json({ turns: chat.turns, pricing: sessionCost(chat) })
-			: Response.json({ error: "Not found" }, { status: 404 });
+			: Response.json({ error: translate(locale, "Not found") }, { status: 404 });
 	}
 	await reconcilePluginQuestionCompatibility(stores.chatStore, id);
 	let chat = getChat(id);
-	if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
+	if (!chat) return Response.json({ error: translate(locale, "Not found") }, { status: 404 });
 	let host: Awaited<ReturnType<typeof getPluginHost>> | null = null;
 	const initialMessages = projectNativePoseMessages(chat);
 	if ((chat.kind !== undefined && chat.kind !== "teach" && chat.kind !== "practice") || pendingPluginQuestionOf(initialMessages) || activeProblemOf(initialMessages)?.pluginProblem) {
 		try { host = await getPluginHost(); } catch { /* unavailable fallback */ }
 		// No awaited startup may separate this read from the response projection.
 		chat = getChat(id);
-		if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
+		if (!chat) return Response.json({ error: translate(locale, "Not found") }, { status: 404 });
 	}
 	// Use one synchronous view of the current chat, availability and coverage.
 	const session = classifyChatSessionKind(chat, host);
@@ -61,10 +63,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
  */
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	if (!getChat(id)) return Response.json({ error: "Not found" }, { status: 404 });
+	const locale = currentUiLocale();
+	if (!getChat(id)) return Response.json({ error: translate(locale, "Not found") }, { status: 404 });
 	const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
 	if (typeof body?.title !== "string" || body.title.trim() === "") {
-		return Response.json({ error: "title must be a non-empty string" }, { status: 400 });
+		return Response.json({ error: translate(locale, "title must be a non-empty string") }, { status: 400 });
 	}
 	const title = body.title.trim();
 	const record = stores.chatStore.renameChat(id, title);
@@ -94,11 +97,12 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
  */
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
+	const locale = currentUiLocale();
 	const mode = new URL(req.url).searchParams.get("mode");
 	if (mode !== "preserve" && mode !== "purge") {
 		return Response.json(
 			{
-				error: 'mode is required and must be "preserve" or "purge"',
+				error: translate(locale, 'mode is required and must be "preserve" or "purge"'),
 				code: "bad_mode",
 			},
 			{ status: 400 },
@@ -125,4 +129,3 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 		report: outcome.report,
 	});
 }
-

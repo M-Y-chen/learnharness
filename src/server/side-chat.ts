@@ -28,6 +28,8 @@ import { refreshConnectionCatalog } from "./model-catalog.ts";
 import { awaitCompaction } from "./compaction.ts";
 import { chatDeletionReserved, deletionPendingResponse } from "./chat-deletion-reservation.ts";
 import { resolveChatSessionKind, sessionKindStillCurrent, sessionKindUnavailableResponse } from "./session-kinds.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 export type SideStreamEvent =
 	| { type: "thread"; thread: SideChatThread }
@@ -174,7 +176,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 					if (closed) return;
 					const record = read(chatId);
 					const latest = record && projectThreads(record).find((entry) => entry.id === thread.id && entry.createdAt === thread.createdAt && JSON.stringify(entry.anchor) === JSON.stringify(thread.anchor));
-					write(latest ? { type: "done", thread: latest } : { type: "error", error: "The session is gone." });
+					write(latest ? { type: "done", thread: latest } : { type: "error", error: translate(currentUiLocale(), "The session is gone.") });
 					run.listeners.delete(listener);
 					close();
 				});
@@ -186,47 +188,49 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 
 	function watch(chatId: string, threadId: string): Response {
 		const record = read(chatId);
-		if (!record) return Response.json({ error: "Unknown chat" }, { status: 404 });
+		const locale = currentUiLocale();
+		if (!record) return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 		const thread = projectThreads(record).find((entry) => entry.id === threadId);
-		return thread ? responseFor(chatId, thread, runs.get(runKey(chatId, threadId))) : Response.json({ error: "Unknown side conversation" }, { status: 404 });
+		return thread ? responseFor(chatId, thread, runs.get(runKey(chatId, threadId))) : Response.json({ error: translate(locale, "Unknown side conversation") }, { status: 404 });
 	}
 
 	async function ask(chatId: string, input: SideAskInput): Promise<Response> {
+		const locale = currentUiLocale();
 		if (chatDeletionReserved(chatId)) return deletionPendingResponse();
 		await deps.beforeAsk?.(chatId);
 		if (chatDeletionReserved(chatId)) return deletionPendingResponse();
 		const initial = read(chatId);
-		if (!initial) return Response.json({ error: "Unknown chat" }, { status: 404 });
+		if (!initial) return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 		const engine = await deps.engineFor(initial);
 		if (chatDeletionReserved(chatId)) return deletionPendingResponse();
 		if (engine instanceof Response) return engine;
 		// No awaits between reading, deduplicating, saving and registration.
 		const record = read(chatId);
-		if (!record) return Response.json({ error: "Unknown chat" }, { status: 404 });
+		if (!record) return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 		const refusal = engine.refuseSession?.(record);
 		if (refusal) return refusal;
 		const threads = record.sideChats ?? [];
 		const publicThreads = projectThreads(record);
 		let target = input.threadId ? threads.find((thread) => thread.id === input.threadId) : undefined;
-		if (input.threadId && !target) return Response.json({ error: "Unknown side conversation" }, { status: 404 });
+		if (input.threadId && !target) return Response.json({ error: translate(locale, "Unknown side conversation") }, { status: 404 });
 		if (!target && input.anchor) {
 			const segment = sideSegmentId(record.messages, input.anchor.messageId);
-			if (!segment) return Response.json({ error: "The source is not a teaching segment in this session" }, { status: 400 });
+			if (!segment) return Response.json({ error: translate(locale, "The source is not a teaching segment in this session") }, { status: 400 });
 			target = threads.find((thread) => thread.anchor.messageId === segment) ?? newSideThread({
 				...input.anchor, messageId: segment, partId: `${segment}-t0`, blockIndex: 0,
 				// The client chooses a segment, not what the tutor allegedly said.
 				blockText: userFacingTextOf(record.messages.find((message) => message.id === segment && message.role === "assistant")?.content ?? [], failedOutputCallIds(record.messages)).join("\n\n").slice(0, 4_000) || "This teaching segment and its associated question.",
 			});
 		}
-		if (!target) return Response.json({ error: "A teaching segment or threadId is required" }, { status: 400 });
+		if (!target) return Response.json({ error: translate(locale, "A teaching segment or threadId is required") }, { status: 400 });
 		if (input.quoteCitations) {
-			if (input.quoteCitations.length !== input.quotes.length) return Response.json({ error: "Quote sources do not match the passages" }, { status: 400 });
+			if (input.quoteCitations.length !== input.quotes.length) return Response.json({ error: translate(locale, "Quote sources do not match the passages") }, { status: 400 });
 			for (const [index, link] of input.quoteCitations.entries()) {
 				const citations = collectCitations(link);
 				const citation = citations[0]?.citation;
 				const source = citation && record.messages.find((message) => message.id === citation.messageId && message.role === "assistant");
 				if (citations.length !== 1 || citations[0]!.source !== link || !citation || citation.chatId !== chatId || citation.text.trim() !== input.quotes[index] || !source || sideSegmentId(record.messages, source.id) !== target.anchor.messageId) {
-					return Response.json({ error: "The quoted source is not in this teaching segment" }, { status: 400 });
+					return Response.json({ error: translate(locale, "The quoted source is not in this teaching segment") }, { status: 400 });
 				}
 			}
 		}
@@ -236,7 +240,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		if (input.requestId && (active?.operationId === input.requestId || target.messages.some((message) => message.id === input.requestId || message.requestId === input.requestId))) {
 			return responseFor(chatId, publicTarget, active);
 		}
-		if (active) return Response.json({ error: "This side conversation is still being answered" }, { status: 409 });
+		if (active) return Response.json({ error: translate(locale, "This side conversation is still being answered") }, { status: 409 });
 
 		let thread = target;
 		let modelThread = target;
@@ -247,13 +251,13 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 					// Repair the exact terminal status before reanswering. A
 					// UI-only error cannot authorize omitting otherwise saved
 					// successful text from the native retry's canonical input.
-					if (!saveNativeSideSettlementError(chatId, target, publicTarget)) return Response.json({ error: "Could not save the previous side answer's failure. Try again when storage is available." }, { status: 503 });
+					if (!saveNativeSideSettlementError(chatId, target, publicTarget)) return Response.json({ error: translate(locale, "Could not save the previous side answer's failure. Try again when storage is available.") }, { status: 503 });
 					clearSettlementError(chatId, target.id);
 					thread = publicTarget;
 				}
 				// Keep failed evidence in durable/UI history; omit only from this retry request.
 				modelThread = { ...thread, messages: thread.messages.slice(0, thread.messages.findLastIndex((message) => message.role === "user") + 1) };
-			} else if (!sideThreadAwaitsAnswer(target)) return Response.json({ error: "Nothing to retry" }, { status: 409 });
+			} else if (!sideThreadAwaitsAnswer(target)) return Response.json({ error: translate(locale, "Nothing to retry") }, { status: 409 });
 		} else {
 			const question = newSideQuestion(input.text, input.quotes);
 			if (input.quoteCitations?.length) question.quoteCitations = [...input.quoteCitations];
@@ -265,7 +269,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		const writeOptions = native ? { nativeSettlement: true } : undefined;
 		const reference = native ? deps.chatStore.getSideAntigravityResume(chatId, thread.id) : undefined;
 		const inputStart = thread.messages.findLastIndex(message => message.role === "user");
-		if (native && inputStart < 0) return Response.json({ error: "No side question to answer" }, { status: 409 });
+		if (native && inputStart < 0) return Response.json({ error: translate(locale, "No side question to answer") }, { status: 409 });
 		// A native resume owns its lesson context. Only a fresh session
 		// builds the safe lesson projection from this canonical snapshot.
 		const turns = native ? [] : sideChatModelTurns(modelThread, sideChatLessonDocument(projectNativePoseMessages(record)));
@@ -277,11 +281,11 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		// A fresh native task has no session-reported capacity yet; its
 		// catalogue placeholder is not a context measurement.
 		if (engine.model.provider !== ANTIGRAVITY_PROVIDER && engine.model.contextWindow > 0 && estimatedTokens > Math.max(1, engine.model.contextWindow - Math.min(COMPACTION_RESERVE_TOKENS, engine.model.maxTokens))) {
-			return Response.json({ error: "This side conversation and lesson exceed the selected model's context window. Select a model with a larger context window." }, { status: 400 });
+			return Response.json({ error: translate(locale, "This side conversation and lesson exceed the selected model's context window. Select a model with a larger context window.") }, { status: 400 });
 		}
 		const stored = deps.chatStore.updateSideChats(chatId, (current) => current.some((entry) => entry.id === thread.id)
 			? current.map((entry) => entry.id === thread.id ? thread : entry) : [...current, thread], writeOptions);
-		if (!stored) return Response.json({ error: "Unknown chat" }, { status: 404 });
+		if (!stored) return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 		clearSettlementError(chatId, thread.id);
 		const nativeKey = JSON.stringify(["side-thread", nativeNamespace, chatId, thread.id]);
 		const nativeOwner = nativeSideOwner(chatId, thread);
@@ -442,7 +446,7 @@ async function productionEngineFor(record: ChatRecord): Promise<SideEngine | Res
 		return { ...engine, sideUsageAdmitted: () => !denied,
 			...(pluginKind ? { refuseSession: (current: ChatRecord) => available(current) ? undefined : sessionKindUnavailableResponse(pluginKind) } : {}),
 		};
-	} catch { return Response.json({ error: "The selected model is unavailable." }, { status: 503 }); }
+	} catch { return Response.json({ error: translate(currentUiLocale(), "The selected model is unavailable.") }, { status: 503 }); }
 }
 interface SideChatGlobal { __lhSideChatService?: SideChatService }
 export const sideChats: SideChatService = ((globalThis as typeof globalThis & SideChatGlobal).__lhSideChatService ??= createSideChatService({

@@ -2,6 +2,8 @@ import type { PluginSidePanelContext, PluginSurfaceTarget } from "@/src/core";
 import type { PanelViewKey } from "./right-panel-layout";
 import type { InteractionLayersController } from "./interaction-layers";
 import { rightPanelState, type RightPanelState } from "./right-panel-state";
+import type { Locale } from "@/lib/i18n/locale.ts";
+import { translate } from "@/lib/i18n/translate.ts";
 
 /** Private, live view-instance registry. Tokens carry no serializable routing data. */
 export interface SurfaceBoundary {
@@ -55,8 +57,8 @@ export function findCurrentSurfaceBoundary(document: Document): SurfaceBoundary 
 	return findSurfaceBoundary(currentPages.get(document)?.target);
 }
 
-export function requireSurfaceBoundary(target: PluginSurfaceTarget | undefined): SurfaceBoundary {
+export function requireSurfaceBoundary(target: PluginSurfaceTarget | undefined, locale: Locale = "en"): SurfaceBoundary {
 	const boundary = findSurfaceBoundary(target);
-	if (!boundary?.stack?.isConnected) throw new Error("Surface target is no longer active");
+	if (!boundary?.stack?.isConnected) throw new Error(translate(locale, "Surface target is no longer active"));
 	return boundary;
 }

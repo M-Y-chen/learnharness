@@ -1,7 +1,7 @@
 "use strict";
 /** Adapted from #905. This is the ONLY module that loads sherpa-onnx. */
 const path = require("node:path");
-const { splitAtQuietPoints, pcm16ToFloat32 } = require("./split.cjs");
+const { splitAtQuietPoints, pcm16ToFloat32, stripSenseVoiceTags } = require("./split.cjs");
 
 const SAMPLE_RATE = 16_000;
 const MAX_BYTES = 600 * SAMPLE_RATE * 2;
@@ -10,25 +10,38 @@ const MIN_SECONDS = 0.3;
 const MIN_PEAK = 0.01;
 let loaded = null;
 
-function recognizerFor(dir) {
-	if (loaded && loaded.dir === dir) return loaded.recognizer;
+function recognizerFor(dir, family) {
+	if (loaded && loaded.dir === dir && loaded.family === family) return loaded.recognizer;
 	const sherpa = require("sherpa-onnx-node");
-	const recognizer = sherpa.OfflineRecognizer.createAsync({
-		featConfig: { sampleRate: SAMPLE_RATE, featureDim: 80 },
-		modelConfig: {
+	// Parakeet is a transducer; SenseVoice is a single int8 ONNX model with
+	// automatic language identification and inverse text normalization.
+	const model = family === "sensevoice"
+		? {
+			senseVoice: {
+				model: path.join(dir, "model.int8.onnx"),
+				language: "auto",
+				useInverseTextNormalization: 1,
+			},
+		}
+		: {
 			transducer: {
 				encoder: path.join(dir, "encoder.int8.onnx"),
 				decoder: path.join(dir, "decoder.int8.onnx"),
 				joiner: path.join(dir, "joiner.int8.onnx"),
 			},
+			modelType: "nemo_transducer",
+		};
+	const recognizer = sherpa.OfflineRecognizer.createAsync({
+		featConfig: { sampleRate: SAMPLE_RATE, featureDim: 80 },
+		modelConfig: {
+			...model,
 			tokens: path.join(dir, "tokens.txt"),
 			numThreads: 2,
 			provider: "cpu",
 			debug: 0,
-			modelType: "nemo_transducer",
 		},
 	});
-	loaded = { dir, recognizer };
+	loaded = { dir, family, recognizer };
 	recognizer.catch(() => {
 		if (loaded?.recognizer === recognizer) loaded = null;
 	});
@@ -41,17 +54,18 @@ function audible(samples, start, end) {
 	return false;
 }
 
-async function transcribe(dir, pcm) {
+async function transcribe(dir, pcm, family) {
 	if (!(pcm instanceof Uint8Array) || pcm.byteLength % 2 || pcm.byteLength > MAX_BYTES) throw new Error("Invalid on-device audio size");
 	const samples = pcm16ToFloat32(pcm);
 	const parts = [];
 	for (const [start, end] of splitAtQuietPoints(samples, SAMPLE_RATE)) {
 		if (!audible(samples, start, end)) continue;
-		const recognizer = await recognizerFor(dir);
+		const recognizer = await recognizerFor(dir, family);
 		const stream = recognizer.createStream();
 		stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples: samples.subarray(start, end) });
 		await recognizer.decodeAsync(stream);
-		const text = recognizer.getResult(stream).text.trim();
+		const raw = recognizer.getResult(stream).text;
+		const text = (family === "sensevoice" ? stripSenseVoiceTags(raw) : raw).trim();
 		if (text) parts.push(text);
 	}
 	return parts.join(" ");
@@ -64,10 +78,12 @@ function reply(message) {
 process.on("message", async (message) => {
 	if (!message || message.type !== "transcribe") return;
 	const { id, dir, pcm } = message;
+	// Older callers sent no family; Parakeet stays the default.
+	const family = message.family === "sensevoice" ? "sensevoice" : "parakeet";
 	if (busy) return reply({ id, error: "On-device dictation is busy" });
 	busy = true;
 	try {
-		reply({ id, text: await transcribe(dir, pcm) });
+		reply({ id, text: await transcribe(dir, pcm, family) });
 	} catch (error) {
 		reply({ id, error: error instanceof Error ? error.message : String(error) });
 	} finally {

@@ -1,5 +1,7 @@
 import { folderDeletionScope, type FolderDeletionScope } from "../core/session-folders.ts";
 import type { SourceDirectory } from "../core/source-organization.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 interface FolderDeletionScopes { __lhFolderDeletionScopes?: Map<object, { folderId: string; scope: FolderDeletionScope }> }
 const host = globalThis as typeof globalThis & FolderDeletionScopes;
@@ -11,7 +13,7 @@ export const equalFolderDeletionScopes = (a: FolderDeletionScope | null, b: Fold
 export class FolderDeletionPendingError extends Error {
 	readonly code = "folder_deletion_pending";
 	readonly status = 409;
-	constructor() { super("This change would alter a folder being deleted — try again when deletion finishes."); }
+	constructor() { super(translate(currentUiLocale(), "This change would alter a folder being deleted — try again when deletion finishes.")); }
 }
 
 /** Test the exact reviewed membership of all other active purges against an

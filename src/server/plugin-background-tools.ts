@@ -7,6 +7,8 @@ import type { JobStore } from "../core/ports.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import type { PluginBackgroundResult, PluginBackgroundTool, PluginTaskOutcome, PluginTaskRecord, PluginWorkerService } from "../core/plugin-workers.ts";
 import { isNativeSessionKind } from "../core/session-kinds.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 interface JobDeliveryDeps {
 	jobStore: JobStore;
@@ -204,7 +206,7 @@ export function createPluginBackgroundTool<T extends TSchema>(deps: PluginBackgr
 				jobStore.updateJob(job.id, patch);
 				if (ended) return;
 				if (!canSettle()) return;
-				if (deps.signal.aborted || !deps.isActive()) result = { ...result, formatError: "Plugin is disabled; using the persisted worker outcome" };
+				if (deps.signal.aborted || !deps.isActive()) result = { ...result, formatError: translate(currentUiLocale(), "Plugin is disabled; using the persisted worker outcome") };
 				else if (!controller.signal.aborted) {
 					try {
 						const formatterSignal = AbortSignal.any([controller.signal, deps.signal, ...(deps.sourceSignal ? [deps.sourceSignal] : [])]);

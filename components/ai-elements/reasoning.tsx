@@ -22,6 +22,7 @@ import { Streamdown } from "streamdown";
 import { transformMathDelimiters } from "@/src/core";
 import { streamdownPlugins, streamdownRehypePlugins, streamdownRemend } from "./message";
 import { mdComponents } from "@/components/md-blocks";
+import { useT } from "@/lib/i18n/react.tsx";
 
 interface ReasoningContextValue {
   isStreaming: boolean;
@@ -101,6 +102,7 @@ export const ReasoningTrigger = memo(
     ...props
   }: ReasoningTriggerProps) => {
     const { isStreaming } = useReasoning();
+    const t = useT();
 
     return (
       <CollapsibleTrigger
@@ -122,7 +124,7 @@ export const ReasoningTrigger = memo(
           <>
             {/* A finished row has just text and a chevron, pairing with
                 the learner's "Your thinking" heading. */}
-            {isStreaming ? <TranscriptWorkingLabel label="Thinking" text="Thinking..." /> : <span>AGENT’S THINKING</span>}
+            {isStreaming ? <TranscriptWorkingLabel label={t("Thinking")} text={t("Thinking...")} /> : <span>{t("AGENT’S THINKING")}</span>}
             <TranscriptChevron />
           </>
         )}

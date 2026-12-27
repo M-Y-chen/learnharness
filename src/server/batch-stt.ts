@@ -1,13 +1,17 @@
 import {
 	DICTATION_MAX_PCM_BYTES, DICTATION_SAMPLE_RATE, batchDictationLanguageHint, isDictationEngineId, isDictationLanguage, isGroqDictationModel,
 } from "../core/dictation.ts";
+import type { LocalSttFamily } from "../core/local-stt.ts";
 import { normalizeBaseUrl, type DictationSettings } from "../core/settings.ts";
 import { resolveSettings } from "../core/settings-resolution.ts";
 import { readSettings } from "../store/settings.ts";
 import { apiRequestRefusal } from "./desktop-access.ts";
 import { customSttKey } from "./custom-stt-key.ts";
 import { keyValue } from "./keys.ts";
-import { transcribeParakeet } from "./local-stt/http.ts";
+import { transcribeLocal } from "./local-stt/http.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 type Config = Required<DictationSettings>;
 const HEADER_LIMIT = 8192;
@@ -15,7 +19,7 @@ const RESPONSE_LIMIT = 1024 * 1024;
 const OPENAI_ERROR_LIMIT = 16 * 1024;
 const response = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const failure = (message: string, status = 400) => response({ message }, status);
-const stale = () => failure("Dictation settings changed during recording. Record again with the current settings.", 409);
+const stale = (locale: Locale) => failure(translate(locale, "Dictation settings changed during recording. Record again with the current settings."), 409);
 
 function recordingConfig(request: Request): Config | undefined {
 	const header = request.headers.get("x-dictation-config");
@@ -31,9 +35,16 @@ function recordingConfig(request: Request): Config | undefined {
 }
 
 function stillCurrent(config: Config): boolean {
-	const current = resolveSettings(readSettings()).dictation;
-	return config.engine === current.engine
-		&& (config.engine === "parakeet" || config.language === current.language)
+	const record = readSettings();
+	const current = resolveSettings(record).dictation;
+	// A runtime-selected default (the Chinese UI's SenseVoice, or a legacy
+	// Deepgram key) is never persisted, so `engine` can be absent from the
+	// saved record while the recorder still uses it. Compare the clip against
+	// that effective selection, exactly as GET /api/settings would report it.
+	const effective = record?.dictation?.engine
+		?? (keyValue("DEEPGRAM_API_KEY")?.trim() ? "deepgram" : currentUiLocale() === "zh-CN" ? "sensevoice" : null);
+	return config.engine === effective
+		&& (config.engine === "parakeet" || config.engine === "sensevoice" || config.language === current.language)
 		&& (config.engine !== "groq" || config.groqModel === current.groqModel)
 		&& (config.engine !== "custom" || (config.customBaseUrl === current.customBaseUrl && config.customModel === current.customModel));
 }
@@ -78,7 +89,7 @@ async function readBytes(message: Request | Response, limit: number, signal: Abo
  * HTTP 429. Classify only known structured codes/types; never display the
  * upstream text or headers, which may contain account details. Missing,
  * malformed, oversized or slow error bodies retain a helpful fallback. */
-async function openAITranscriptionError(upstream: Response, signal: AbortSignal): Promise<string> {
+async function openAITranscriptionError(upstream: Response, signal: AbortSignal, locale: Locale): Promise<string> {
 	const status = upstream.status;
 	let code: unknown;
 	let type: unknown;
@@ -92,22 +103,22 @@ async function openAITranscriptionError(upstream: Response, signal: AbortSignal)
 		// failures alone do not replace the upstream HTTP failure.
 		signal.throwIfAborted();
 	}
-	if (code === "model_not_found") return `OpenAI transcription model is unavailable (${status}). Check that your API project has access to gpt-transcribe; the free API tier is not supported.`;
-	if (status !== 429) return `OpenAI transcription failed (${status}).`;
+	if (code === "model_not_found") return translate(locale, "OpenAI transcription model is unavailable ({status}). Check that your API project has access to gpt-transcribe; the free API tier is not supported.", { status });
+	if (status !== 429) return translate(locale, "OpenAI transcription failed ({status}).", { status });
 	switch (code) {
-		case "credit_balance_exhausted": return "OpenAI API credits exhausted (429). Add credits to your API billing account before recording again.";
-		case "organization_spend_limit_exceeded": return "OpenAI organization API spend limit reached (429). Check your organization’s API spend limits.";
-		case "project_spend_limit_exceeded": return "OpenAI project API spend limit reached (429). Check your project’s API spend limits.";
-		case "api_key_spend_limit_exceeded": return "OpenAI API key spend limit reached (429). Check the key’s API spend limit.";
-		case "organization_usage_limit_exceeded": return "OpenAI organization API usage limit reached (429). Check your organization’s approved API usage limit.";
+		case "credit_balance_exhausted": return translate(locale, "OpenAI API credits exhausted (429). Add credits to your API billing account before recording again.");
+		case "organization_spend_limit_exceeded": return translate(locale, "OpenAI organization API spend limit reached (429). Check your organization’s API spend limits.");
+		case "project_spend_limit_exceeded": return translate(locale, "OpenAI project API spend limit reached (429). Check your project’s API spend limits.");
+		case "api_key_spend_limit_exceeded": return translate(locale, "OpenAI API key spend limit reached (429). Check the key’s API spend limit.");
+		case "organization_usage_limit_exceeded": return translate(locale, "OpenAI organization API usage limit reached (429). Check your organization’s approved API usage limit.");
 	}
-	const quota = "OpenAI API quota exhausted (429). Check API credits, billing and spend limits for the API project; ChatGPT subscription access alone does not guarantee API quota.";
-	const rate = "OpenAI API rate limit reached (429). Wait before recording again and check your gpt-transcribe rate limits; the free API tier is not supported.";
+	const quota = translate(locale, "OpenAI API quota exhausted (429). Check API credits, billing and spend limits for the API project; ChatGPT subscription access alone does not guarantee API quota.");
+	const rate = translate(locale, "OpenAI API rate limit reached (429). Wait before recording again and check your gpt-transcribe rate limits; the free API tier is not supported.");
 	if (code === "insufficient_quota") return quota;
 	if (code === "rate_limit_exceeded" || code === "slow_down") return rate;
 	if (type === "insufficient_quota") return quota;
 	if (type === "rate_limit_error" || type === "rate_limit_exceeded") return rate;
-	return "OpenAI rejected transcription (429). Check API credits, billing, rate limits and project access to gpt-transcribe; the free API tier is not supported.";
+	return translate(locale, "OpenAI rejected transcription (429). Check API credits, billing, rate limits and project access to gpt-transcribe; the free API tier is not supported.");
 }
 
 /** The only media format admitted is the capture worklet's signed 16-bit
@@ -127,41 +138,50 @@ function wav(pcm: Uint8Array<ArrayBuffer>): Blob {
 	return new Blob([header, pcm], { type: "audio/wav" });
 }
 
+/** On-device inference for one batch clip; the family selects the managed
+ * model (Parakeet transducer or SenseVoice). */
+export type LocalSttTranscription = (pcm: Uint8Array, signal: AbortSignal, family: LocalSttFamily) => Promise<string>;
+
 /** POST handler shared by the dynamic batch routes. Dependency injection is
  * limited to the transport and on-device inference for offline tests. */
-export async function batchTranscriptionPost(request: Request, engine: string, deps = { fetchFn: fetch, local: transcribeParakeet }): Promise<Response> {
+export async function batchTranscriptionPost(
+	request: Request,
+	engine: string,
+	deps: { fetchFn: typeof fetch; local: LocalSttTranscription } = { fetchFn: fetch, local: transcribeLocal },
+): Promise<Response> {
+	const locale = currentUiLocale();
 	const refusal = apiRequestRefusal(request);
 	if (refusal) return failure(refusal, 403);
-	if (!isDictationEngineId(engine) || engine === "deepgram") return failure("Unknown batch dictation engine.", 404);
-	if (request.headers.get("content-type") !== "application/octet-stream") return failure("Expected PCM audio.", 415);
+	if (!isDictationEngineId(engine) || engine === "deepgram") return failure(translate(locale, "Unknown batch dictation engine."), 404);
+	if (request.headers.get("content-type") !== "application/octet-stream") return failure(translate(locale, "Expected PCM audio."), 415);
 	const config = recordingConfig(request);
-	if (!config || config.engine !== engine) return failure("Invalid recording settings.");
-	if (!stillCurrent(config)) return stale();
-	if (engine === "custom" && (!config.customBaseUrl || !config.customModel)) return failure("Configure the custom transcription server and model in Settings first.", 503);
+	if (!config || config.engine !== engine) return failure(translate(locale, "Invalid recording settings."));
+	if (!stillCurrent(config)) return stale(locale);
+	if (engine === "custom" && (!config.customBaseUrl || !config.customModel)) return failure(translate(locale, "Configure the custom transcription server and model in Settings first."), 503);
 
 	let pcm: Uint8Array<ArrayBuffer>;
 	try {
 		pcm = await readBytes(request, DICTATION_MAX_PCM_BYTES, request.signal);
 	} catch (error) {
-		if (request.signal.aborted) return failure("Dictation cancelled.", 499);
-		return error instanceof BodyLimitError ? failure("Recording exceeds the ten-minute limit.", 413) : failure("Could not read dictation audio.");
+		if (request.signal.aborted) return failure(translate(locale, "Dictation cancelled."), 499);
+		return error instanceof BodyLimitError ? failure(translate(locale, "Recording exceeds the ten-minute limit."), 413) : failure(translate(locale, "Could not read dictation audio."));
 	}
 	const announced = request.headers.get("content-length");
-	if (!pcm.byteLength || pcm.byteLength % 2 !== 0 || (announced !== null && Number(announced) !== pcm.byteLength)) return failure("Invalid PCM audio.");
+	if (!pcm.byteLength || pcm.byteLength % 2 !== 0 || (announced !== null && Number(announced) !== pcm.byteLength)) return failure(translate(locale, "Invalid PCM audio."));
 	// Upload yields. Reconfirm the snapshot immediately before choosing
 	// routing/credentials; never process a clip under newly saved settings.
-	if (!stillCurrent(config)) return stale();
+	if (!stillCurrent(config)) return stale(locale);
 	const signal = AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]);
 	try {
 		signal.throwIfAborted();
-		if (engine === "parakeet") {
-			const text = await deps.local(pcm, signal);
+		if (engine === "parakeet" || engine === "sensevoice") {
+			const text = await deps.local(pcm, signal, engine);
 			signal.throwIfAborted();
 			return response({ text });
 		}
 		const key = engine === "custom" ? customSttKey(config.customBaseUrl) : keyValue(engine === "openai" ? "OPENAI_API_KEY" : "GROQ_API_KEY");
 		const label = engine === "openai" ? "OpenAI" : engine === "groq" ? "Groq" : "Custom transcription server";
-		if (engine !== "custom" && !key?.trim()) return failure(`${label} dictation needs an API key in Settings.`, 503);
+		if (engine !== "custom" && !key?.trim()) return failure(translate(locale, "{label} dictation needs an API key in Settings.", { label }), 503);
 		const endpoint = engine === "openai" ? "https://api.openai.com/v1/audio/transcriptions"
 			: engine === "groq" ? "https://api.groq.com/openai/v1/audio/transcriptions"
 				: `${config.customBaseUrl}/audio/transcriptions`;
@@ -178,17 +198,17 @@ export async function batchTranscriptionPost(request: Request, engine: string, d
 		});
 		if (!upstream.ok) {
 			if (engine === "openai" && [403, 404, 429].includes(upstream.status)) {
-				return failure(await openAITranscriptionError(upstream, signal), 502);
+				return failure(await openAITranscriptionError(upstream, signal, locale), 502);
 			}
 			void upstream.body?.cancel().catch(() => undefined);
-			return failure(`${label} transcription failed (${upstream.status}).`, 502);
+			return failure(translate(locale, "{label} transcription failed ({status}).", { label, status: upstream.status }), 502);
 		}
 		const result = JSON.parse(new TextDecoder().decode(await readBytes(upstream, RESPONSE_LIMIT, signal))) as { text?: unknown } | null;
-		if (!result || typeof result.text !== "string") return failure(`${label} returned an invalid transcription.`, 502);
+		if (!result || typeof result.text !== "string") return failure(translate(locale, "{label} returned an invalid transcription.", { label }), 502);
 		return response({ text: result.text });
 	} catch {
-		if (request.signal.aborted) return failure("Dictation cancelled.", 499);
-		if (signal.aborted) return failure("Transcription timed out.", 504);
-		return failure("Transcription could not be completed. Check your dictation provider settings and try again.", 502);
+		if (request.signal.aborted) return failure(translate(locale, "Dictation cancelled."), 499);
+		if (signal.aborted) return failure(translate(locale, "Transcription timed out."), 504);
+		return failure(translate(locale, "Transcription could not be completed. Check your dictation provider settings and try again."), 502);
 	}
 }

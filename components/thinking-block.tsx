@@ -9,6 +9,7 @@ import type { ComponentProps } from "react";
 import { SubmittedImages } from "./submitted-images";
 import { PathText } from "@/components/file-path-chip";
 import type { TranscriptEntry } from "./transcript-flow";
+import { useT } from "@/lib/i18n/react.tsx";
 
 /** Saved before the question was opened, so this is a learner entry in its
  * own right. The transcript places it before the card and owns both seams. */
@@ -28,10 +29,11 @@ function LearnerRail({ className, ...props }: ComponentProps<"div">) {
 /** The recorded answer is not a thinking disclosure. It stays readable even
  * when the learner collapses all thinking rows. */
 export function LearnerAnswer({ text, images }: { text?: string; images?: readonly Readonly<ImageContent>[] }) {
+	const t = useT();
 	if (!text && !images?.length) return null;
 	return (
 		<LearnerRail data-testid="your-answer" className="mt-2">
-			<div className="font-medium uppercase tracking-wide text-muted-foreground">Your answer</div>
+			<div className="font-medium uppercase tracking-wide text-muted-foreground">{t("Your answer")}</div>
 			{text && <div className="lh-prose mt-1.5 whitespace-pre-wrap text-foreground"><PathText text={text} /></div>}
 			<SubmittedImages images={images} />
 		</LearnerRail>
@@ -68,7 +70,7 @@ export function LearnerAnswer({ text, images }: { text?: string; images?: readon
  *  every row through the disclosure store. */
 
 export function ThinkingBlock({
-	label = "YOUR THINKING",
+	label,
 	text,
 	images,
 	testId,
@@ -86,6 +88,7 @@ export function ThinkingBlock({
 	inCard?: boolean;
 	className?: string;
 }) {
+	const t = useT();
 	const [open, setOpen] = useDisclosure("userThinking");
 	return (
 		/* The rail GROUPS and the rail IS THE MISSING CHARACTER (owner
@@ -113,7 +116,7 @@ export function ThinkingBlock({
 				aria-expanded={open}
 				className={cn(transcriptDisclosureTriggerClass, "font-medium uppercase tracking-wide")}
 			>
-				{label}
+				{label ?? t("YOUR THINKING")}
 				<TranscriptChevron />
 			</button>
 			{open && (

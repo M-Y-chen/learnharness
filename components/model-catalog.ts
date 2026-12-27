@@ -3,8 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { ANTIGRAVITY_MINIMUM_VERSION, parseAntigravityVersion, type AntigravityStatus, type ModelCatalogHttpRefreshResponse, type ModelCatalogHttpResponse, type ModelCatalogRefreshOutcome } from "@/src/core";
 import { onSettingsSaved } from "@/components/settings-signal";
+import { createTranslate, type TranslateFunction } from "@/lib/i18n/react.tsx";
 
 export const MODEL_CATALOG_LOAD_ERROR = "Model catalog could not be loaded. Check the connection and retry.";
+
+const english = createTranslate("en");
+
+/** Localized catalog load error; English when no translator is supplied. */
+export function modelCatalogLoadError(t: TranslateFunction = english): string {
+	return t("Model catalog could not be loaded. Check the connection and retry.");
+}
 
 // Shared stale-while-revalidate catalog. Metadata refreshes retain the last
 // good snapshot; connection changes clear selectable models immediately.
@@ -76,6 +84,21 @@ export const CATALOG_REFRESH_MESSAGES: Record<ModelCatalogRefreshOutcome | "pend
 	"no-providers": "No configured providers support catalog refresh.",
 	failed: "Could not refresh. Your current catalog is still available.",
 };
+
+/** Localized status copy for an explicit catalog refresh; English when no
+ *  translator is supplied, exactly matching CATALOG_REFRESH_MESSAGES. */
+export function catalogRefreshMessage(
+	state: ModelCatalogRefreshOutcome | "pending" | "failed",
+	t: TranslateFunction = english,
+): string {
+	switch (state) {
+		case "pending": return t("Refreshing…");
+		case "updated": return t("Model catalog updated.");
+		case "unchanged": return t("No catalog changes found.");
+		case "no-providers": return t("No configured providers support catalog refresh.");
+		case "failed": return t("Could not refresh. Your current catalog is still available.");
+	}
+}
 
 /** Explicit user action (Agent settings row or the model menu's no-match
  *  state), separate from ordinary reads/rereads. */

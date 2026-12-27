@@ -7,6 +7,8 @@ import { IMPORT_ACCEPT } from "@/lib/notes-import-limits.ts";
 import { useInteractionLayer, useInteractionLayers } from "@/components/interaction-layers";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { createNotesImportQueue, EMPTY_IMPORT_QUEUE, notesPath } from "./notes-import-queue";
+import { createTranslate, useLocale, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
+import type { Locale } from "@/lib/i18n/locale.ts";
 
 export { MAX_IMPORT_BYTES } from "@/lib/notes-import-limits.ts";
 export { notesPath } from "./notes-import-queue";
@@ -28,8 +30,8 @@ export interface NotesImportResult {
 
 /** Contributor's strict attribution: validate the complete response before
  * applying any row, even when several files have identical basenames. */
-export function parseNotesImportResults(body: unknown, files: readonly File[]): NotesImportResult[] {
-	const invalid = () => new Error("Invalid import response. Check the graph before retrying.");
+export function parseNotesImportResults(body: unknown, files: readonly File[], t: TranslateFunction = createTranslate("en")): NotesImportResult[] {
+	const invalid = () => new Error(t("Invalid import response. Check the graph before retrying."));
 	if (!body || typeof body !== "object" || !("results" in body) || !Array.isArray(body.results) || body.results.length !== files.length) throw invalid();
 	const seen = new Set<number>();
 	for (const raw of body.results) {
@@ -47,7 +49,7 @@ export function parseNotesImportResults(body: unknown, files: readonly File[]): 
 	return body.results as NotesImportResult[];
 }
 
-export async function postNotesImport(files: readonly File[]): Promise<NotesImportResult[]> {
+export async function postNotesImport(files: readonly File[], t: TranslateFunction = createTranslate("en")): Promise<NotesImportResult[]> {
 	const form = new FormData();
 	for (const file of files) {
 		form.append("files", file);
@@ -56,19 +58,33 @@ export async function postNotesImport(files: readonly File[]): Promise<NotesImpo
 	const response = await fetch("/api/graph/import", { method: "POST", body: form });
 	let body: unknown;
 	try { body = await response.json(); }
-	catch { throw new Error("Invalid import response. Check the graph before retrying."); }
+	catch { throw new Error(t("Invalid import response. Check the graph before retrying.")); }
 	if (!response.ok) {
-		const detail = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? `: ${body.error}` : "";
-		throw new Error(`Import request failed (HTTP ${response.status})${detail}${/[.!?]$/.test(detail) ? "" : "."} Check the graph before retrying.`);
+		const error = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
+		const detail = error === null ? "." : `: ${error}${/[.!?]$/.test(error) ? "" : "."}`;
+		throw new Error(t("Import request failed (HTTP {status}){detail} Check the graph before retrying.", { status: response.status, detail }));
 	}
-	return parseNotesImportResults(body, files);
+	return parseNotesImportResults(body, files, t);
 }
 
-// Client module singleton: shared by both home views and successive selections.
-// SSR never appends Files, and uses the immutable empty server snapshot.
-const pageImportQueue = createNotesImportQueue(postNotesImport);
+// Client module singletons (one per interface locale, so the queue's own
+// messages speak the active language): shared by both home views and
+// successive selections. SSR never appends Files, and uses the immutable
+// empty server snapshot.
+const pageImportQueues = new Map<Locale, ReturnType<typeof createNotesImportQueue>>();
+function pageImportQueueFor(locale: Locale) {
+	let queue = pageImportQueues.get(locale);
+	if (!queue) {
+		const t = createTranslate(locale);
+		queue = createNotesImportQueue((files) => postNotesImport(files, t), t);
+		pageImportQueues.set(locale, queue);
+	}
+	return queue;
+}
 export function useNotesImport(callbacks: { onStart?: () => void; onFinish?: () => void } = {}) {
-	const snapshot = useSyncExternalStore(pageImportQueue.subscribe, pageImportQueue.getSnapshot, () => EMPTY_IMPORT_QUEUE);
+	const locale = useLocale();
+	const queue = pageImportQueueFor(locale);
+	const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot, () => EMPTY_IMPORT_QUEUE);
 	const latest = useRef(callbacks);
 	latest.current = callbacks;
 	const seenCompletion = useRef(snapshot.completion);
@@ -83,7 +99,7 @@ export function useNotesImport(callbacks: { onStart?: () => void; onFinish?: () 
 		onImportFiles: (files: FileList | null) => {
 			if (!files || files.length === 0) return;
 			latest.current.onStart?.();
-			pageImportQueue.append(Array.from(files));
+			queue.append(Array.from(files));
 		},
 	};
 }
@@ -91,6 +107,7 @@ export function useNotesImport(callbacks: { onStart?: () => void; onFinish?: () 
 /** PR198's shared Files / Folder native picker. Unlike the donor, it remains
  * available while work is running; later selections join the SAME queue. */
 export function NotesImportControl({ importing, onImportFiles }: { importing: boolean; onImportFiles: (files: FileList | null) => void }) {
+	const t = useT();
 	const filesRef = useRef<HTMLInputElement>(null);
 	const folderRef = useRef<HTMLInputElement>(null);
 	const [open, setOpen] = useState(false);
@@ -104,21 +121,21 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 	const interactions = useInteractionLayers();
 	const popupLayer = useInteractionLayer({ kind: "popup", enabled: open, rootRef: panelRef, anchorRef: rootRef,
 		onClose: () => { setOpen(false); return "closed"; } });
-	const choices = [["Files", filesRef], ["Folder", folderRef]] as const;
+	const choices = [[t("Files"), filesRef], [t("Folder"), folderRef]] as const;
 	return (
 		<div ref={rootRef} className="relative shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur"
 			onBlur={(event) => { if (interactions.isElementEligible(panelRef.current) && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
 			<input ref={filesRef} type="file" multiple accept={IMPORT_ACCEPT} className="hidden" onChange={onChange} />
 			<input ref={folderRef} type="file" {...{ webkitdirectory: "" }} className="hidden" onChange={onChange} />
-			<Hint label="Extract files into the graph" side="bottom">
+			<Hint label={t("Extract files into the graph")} side="bottom">
 				<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" data-testid="import-notes"
 					className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
-					<WaypointsIcon className="size-3" />{importing ? "Extracting…" : "Extract files…"}
+					<WaypointsIcon className="size-3" />{importing ? t("Extracting…") : t("Extract files…")}
 				</button>
 			</Hint>
 			{open && (
-				<div ref={panelRef} role="menu" aria-label="Extract files into the graph" aria-describedby={hintId} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-1 w-52 rounded-lg border bg-card p-1 shadow-lg">
-					<div role="none"><p id={hintId} className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">For lessons, attach material to a session instead.</p></div>
+				<div ref={panelRef} role="menu" aria-label={t("Extract files into the graph")} aria-describedby={hintId} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-1 w-52 rounded-lg border bg-card p-1 shadow-lg">
+					<div role="none"><p id={hintId} className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">{t("For lessons, attach material to a session instead.")}</p></div>
 					{choices.map(([label, input]) => <button key={label} type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
 						onClick={() => { setOpen(false); input.current?.click(); }}>{label}</button>)}
 				</div>

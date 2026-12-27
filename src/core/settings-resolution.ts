@@ -80,7 +80,7 @@ export function resolveExpandByDefault(stored: AppearanceSettings["expandByDefau
 
 /** The concrete view: every knob resolved, no absent fields. */
 export interface EffectiveSettings {
-	general: Required<GeneralSettings>;
+	general: Required<Pick<GeneralSettings, "autoUpdate">> & Pick<GeneralSettings, "language">;
 	dictation: Required<DictationSettings>;
 	agent: {
 		workerRequestConcurrency: number;
@@ -305,5 +305,4 @@ export function graphToolsEnabled(effective: {
 }): boolean {
 	return effective.graph.enabled && (effective.agent.graphTools.enabled ?? true);
 }
-
 

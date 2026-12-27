@@ -30,10 +30,14 @@ import {
 	type KeymapAction,
 	type KeymapOverrides,
 	type KeyScope,
+	type PluginShortcutCandidate,
 	isPluginShortcutBinding,
 	resolvePluginShortcuts,
 	effectiveKeymap,
 } from "@/src/core";
+import type { Locale } from "@/lib/i18n/locale.ts";
+import { useLocale, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
+import { translateKnown } from "@/lib/i18n/translate.ts";
 import { SettingsRow } from "./controls.tsx";
 import { coreShortcutBindings, pluginShortcutScopeLabel, useKeymapRevision, usePluginShortcutRows } from "../plugin-shortcuts";
 import { shortcutsUnsaved, watchShortcutsUnsaved } from "../saved-shortcuts";
@@ -44,6 +48,24 @@ const SCOPES: { scope: KeyScope; label: string }[] = [
 	{ scope: "chat", label: "Chat" },
 	{ scope: "graph", label: "Graph" },
 ];
+
+/** A plugin shortcut's scope text (the scope labels are known constants;
+ *  session shapes and view ids stay as provided by the plugin). */
+function shortcutScopeText(candidate: PluginShortcutCandidate, t: TranslateFunction, locale: Locale): string {
+	return pluginShortcutScopeLabel(candidate).split(" · ").map(part => part.startsWith("Views: ")
+		? t("Views: {views}", { views: part.slice("Views: ".length) })
+		: translateKnown(locale, part)).join(" · ");
+}
+
+/** The conflict reason resolves the core action label, so translate both
+ *  the sentence and the embedded action name. */
+function shortcutReasonText(reason: string, t: TranslateFunction, locale: Locale): string {
+	const corePrefix = "Conflicts with core shortcut: ";
+	if (reason.startsWith(corePrefix)) return t("Conflicts with core shortcut: {action}", { action: translateKnown(locale, reason.slice(corePrefix.length)) });
+	const otherPrefix = "Conflicts with ";
+	if (reason.startsWith(otherPrefix)) return t("Conflicts with {action}", { action: translateKnown(locale, reason.slice(otherPrefix.length)) });
+	return translateKnown(locale, reason);
+}
 
 /** The overrides map after ONE change (pure — exported for tests):
  *  binding null = reset the action to its default (key removed). */
@@ -65,6 +87,8 @@ function holderOf(binding: string, id: KeyAction): string | undefined {
 }
 
 export function KeyboardSection() {
+	const t = useT();
+	const locale = useLocale();
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLDivElement>(null);
 	const [overrides, setOverrides] = useState<KeymapOverrides>({});
@@ -104,15 +128,15 @@ export function KeyboardSection() {
 			// back its own default, which for thinking level is Shift+Tab.
 			const own = KEYBOARD_ACTIONS.find(action => action.id === rebinding)?.binding;
 			if (binding !== own && /(?:^|\+)(?:enter|tab|escape|capslock|dead|process|unidentified)$/.test(binding)) {
-				setRebindError("That key can’t be a shortcut. Escape, Tab and Enter are reserved."); return;
+				setRebindError(t("That key can’t be a shortcut. Escape, Tab and Enter are reserved.")); return;
 			}
 			const holder = rebinding.startsWith("plugin:") ? undefined : holderOf(binding, rebinding as KeyAction);
-			if (holder) { setRebindError(`Already used by ${holder}`); return; }
+			if (holder) { setRebindError(t("Already used by {action}", { action: translateKnown(locale, holder) })); return; }
 			const next = nextOverrides(loadOverrides(), rebinding, binding);
 			if (rebinding.startsWith("plugin:")) {
-				if (!isPluginShortcutBinding(binding)) { setRebindError("That key can’t be a shortcut. Use a single key or a Mod/Alt combination."); return; }
+				if (!isPluginShortcutBinding(binding)) { setRebindError(t("That key can’t be a shortcut. Use a single key or a Mod/Alt combination.")); return; }
 				const row = resolvePluginShortcuts(candidates, next, coreShortcutBindings(next)).find(row => row.id === rebinding);
-				if (!row || row.status !== "active") { setRebindError(row?.reason ?? "This plugin action is no longer available."); return; }
+				if (!row || row.status !== "active") { setRebindError(row?.reason ? shortcutReasonText(row.reason, t, locale) : t("This plugin action is no longer available.")); return; }
 			}
 			setRebindError(null);
 			saveOverrides(next);
@@ -121,11 +145,11 @@ export function KeyboardSection() {
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
-	}, [rebinding, controller, candidates]);
+	}, [rebinding, controller, candidates, t, locale]);
 
 	function resetOne(id: KeyAction) {
 		const holder = holderOf(KEYBOARD_ACTIONS.find(action => action.id === id)?.binding ?? "", id);
-		if (holder) { setRebinding(null); setRebindError(`Already used by ${holder}`); return; }
+		if (holder) { setRebinding(null); setRebindError(t("Already used by {action}", { action: translateKnown(locale, holder) })); return; }
 		setRebindError(null);
 		saveOverrides(nextOverrides(loadOverrides(), id, null));
 		setNonce((n) => n + 1);
@@ -147,7 +171,7 @@ export function KeyboardSection() {
 				if (!actions.length) return null;
 				return (
 					<div key={scope} ref={scope === "global" ? rootRef : undefined} data-testid={`kbd-scope-${scope}`}>
-						<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{label}</p>
+						<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{translateKnown(locale, label)}</p>
 						<div className="flex flex-col gap-2">
 							{actions.map((def) => {
 								const effective = overrides[def.id] ?? def.binding;
@@ -157,13 +181,13 @@ export function KeyboardSection() {
 								return (
 									<SettingsRow
 										key={def.id}
-										label={def.label}
-										hint={def.displayOnly ? "Fixed — part of this screen" : loser ? `Inactive: Already used by ${loser}` : undefined}
+										label={translateKnown(locale, def.label)}
+										hint={def.displayOnly ? t("Fixed — part of this screen") : loser ? t("Inactive: Already used by {action}", { action: translateKnown(locale, loser) }) : undefined}
 										testid={`kbd-row-${def.id}`}
 									>
 										<span className="flex items-center gap-2">
 											<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">
-												{rebinding === def.id ? "Press keys…" : effective ? formatBinding(effective) : "Unbound"}
+												{rebinding === def.id ? t("Press keys…") : effective ? formatBinding(effective) : t("Unbound")}
 											</kbd>
 											{def.displayOnly ? null : rebinding === def.id ? (
 												<button
@@ -171,7 +195,7 @@ export function KeyboardSection() {
 													onClick={() => { setRebinding(null); setRebindError(null); }}
 													className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 												>
-													Cancel
+													{t("Cancel")}
 												</button>
 											) : (
 												<>
@@ -181,7 +205,7 @@ export function KeyboardSection() {
 														data-testid={`kbd-rebind-${def.id}`}
 														className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 													>
-														Rebind
+														{t("Rebind")}
 													</button>
 													{overridden(def.id) && (
 														<button
@@ -190,7 +214,7 @@ export function KeyboardSection() {
 															data-testid={`kbd-reset-${def.id}`}
 															className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 														>
-															Reset
+															{t("Reset")}
 														</button>
 													)}
 												</>
@@ -204,30 +228,30 @@ export function KeyboardSection() {
 				);
 			})}
 			{[...new Set(pluginRows.map(row => row.pluginId))].map(pluginId => <div key={pluginId} data-testid={`kbd-plugin-${pluginId}`}>
-				<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{pluginRows.find(row => row.pluginId === pluginId)!.pluginName}</p>
+				<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{translateKnown(locale, pluginRows.find(row => row.pluginId === pluginId)!.pluginName)}</p>
 				<div className="flex flex-col gap-2">{pluginRows.filter(row => row.pluginId === pluginId).map(row => <SettingsRow key={row.id} label={row.name}
-					hint={`${pluginShortcutScopeLabel(row)}${row.reason ? ` · Inactive: ${row.reason}` : ""}${row.priorityOver ? ` · Takes priority over ${row.priorityOver} while this view is focused` : ""}`} testid={`kbd-row-${row.id}`}>
+					hint={`${shortcutScopeText(row, t, locale)}${row.reason ? ` · ${t("Inactive: {reason}", { reason: shortcutReasonText(row.reason, t, locale) })}` : ""}${row.priorityOver ? ` · ${t("Takes priority over {action} while this view is focused", { action: translateKnown(locale, row.priorityOver) })}` : ""}`} testid={`kbd-row-${row.id}`}>
 					<span className="flex items-center gap-2">
-						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? "Press keys…" : row.binding ? formatBinding(row.binding) : "Unbound"}</kbd>
-						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">Cancel</button> : <>
-							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">Rebind</button>
-							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Clear</button>}
-							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Reset</button>}
+						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? t("Press keys…") : row.binding ? formatBinding(row.binding) : t("Unbound")}</kbd>
+						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">{t("Cancel")}</button> : <>
+							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">{t("Rebind")}</button>
+							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">{t("Clear")}</button>}
+							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">{t("Reset")}</button>}
 						</>}
 					</span>
 				</SettingsRow>)}</div>
 			</div>)}
 			<div className="mt-1 flex items-center justify-between gap-3">
 				{unsaved
-					? <span role="alert" data-testid="kbd-unsaved" className="text-xs text-destructive">Your shortcuts can't be saved right now. Changes will be lost when you restart the app.</span>
-					: <span className="text-xs text-muted-foreground/70">Saved on this device. Only the shortcuts you changed are kept.</span>}
+					? <span role="alert" data-testid="kbd-unsaved" className="text-xs text-destructive">{t("Your shortcuts can't be saved right now. Changes will be lost when you restart the app.")}</span>
+					: <span className="text-xs text-muted-foreground/70">{t("Saved on this device. Only the shortcuts you changed are kept.")}</span>}
 				<button
 					type="button"
 					onClick={resetAll}
 					data-testid="kbd-reset-all"
 					className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 				>
-					Reset all to defaults
+					{t("Reset all to defaults")}
 				</button>
 			</div>
 		</>

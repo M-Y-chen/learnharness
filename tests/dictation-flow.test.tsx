@@ -6,6 +6,7 @@ import { finishDictation, useDictation, useDictationTarget, type Dictation } fro
 import { notifySettingsSaved } from "../components/settings-signal.ts";
 import { useDictationLanguage } from "../components/dictation-preference.ts";
 import { isDictationActive, useDictationActive } from "../components/dictation-state.ts";
+import { I18nProvider } from "../lib/i18n/react.tsx";
 import type { UserSettings } from "../src/core/index.ts";
 
 function deferred<T>() {
@@ -70,7 +71,7 @@ const globals = globalThis as Record<string, unknown>;
 let restore: (() => void) | undefined;
 let dispose: (() => Promise<void>) | undefined;
 
-async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Response>) {
+async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Response>, locale?: "en" | "zh-CN") {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	const state = {
 		record: { version: 1, dictation: { language } } as UserSettings,
@@ -79,6 +80,8 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 		nextMic: undefined as Promise<{ getTracks: () => { stop: () => void }[] }> | undefined,
 		readFails: false,
 		deepgramReady: true,
+		local: {} as Record<string, string>,
+		selectedOverride: undefined as string | undefined,
 		readCacheModes: [] as RequestCache[],
 		batch: deferred<Response>(),
 		uploads: [] as { url: string; init: RequestInit }[],
@@ -105,7 +108,10 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 		IS_REACT_ACT_ENVIRONMENT: true,
 		fetch: async (url: string, init?: RequestInit) => {
 			if (url === "/api/stt/token") return Response.json({ token: "test-token" });
-			if (url === "/api/stt/local") return Response.json({ model: { state: "ready" } });
+			if (url.startsWith("/api/stt/local")) {
+				const model = new URL(url, "http://localhost").searchParams.get("model") ?? "parakeet";
+				return Response.json({ model: { state: state.local[model] ?? "ready" } });
+			}
 			if (url === "/api/keys") return Response.json({ keys: [{ id: "OPENAI_API_KEY", present: true }, { id: "GROQ_API_KEY", present: true }] });
 			if (url.startsWith("/api/stt/transcribe/")) {
 				state.uploads.push({ url, init: init! });
@@ -116,7 +122,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 				if (init?.cache) state.readCacheModes.push(init.cache);
 				if (initialRead) return initialRead.then(response => response.clone());
 				if (state.nextRead) { const response = state.nextRead; state.nextRead = undefined; return response; }
-				return state.readFails ? Response.json({}, { status: 500 }) : Response.json({ settings: state.record, dictationEngine: state.record.dictation?.engine ?? (state.deepgramReady ? "deepgram" : null) });
+				return state.readFails ? Response.json({}, { status: 500 }) : Response.json({ settings: state.record, dictationEngine: state.selectedOverride ?? state.record.dictation?.engine ?? (state.deepgramReady ? "deepgram" : null) });
 			}
 			assert.equal(url, "/api/settings/dictation");
 			assert.equal(init?.method, "PUT");
@@ -148,7 +154,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 	let root = createRoot(document.getElementById("root")!);
 	let firstMount = true;
 	const mount = async () => {
-		await act(async () => { root.render(<Harness />); });
+		await act(async () => { root.render(locale ? <I18nProvider locale={locale}><Harness /></I18nProvider> : <Harness />); });
 		// Each fixture is a new server record. Explicitly invalidate a prior
 		// fixture's window-lifetime cache, but do not refetch on remounts.
 		if (firstMount && setting.language !== undefined) {
@@ -173,7 +179,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 
 afterEach(async () => { await dispose?.(); restore?.(); dispose = undefined; restore = undefined; });
 
-for (const engine of ["parakeet", "custom", "openai", "groq"] as const) {
+for (const engine of ["parakeet", "sensevoice", "custom", "openai", "groq"] as const) {
 	test(`${engine}: one batch, drained tail, immutable engine and original destination`, async () => {
 		const f = await fixture();
 		f.state.record.dictation = { engine, language: "pl", customBaseUrl: "http://localhost:8000/v1", customModel: "speech" };
@@ -199,6 +205,48 @@ for (const engine of ["parakeet", "custom", "openai", "groq"] as const) {
 		assert.equal(f.state.uploads.length, 1);
 	});
 }
+
+test("sensevoice: the server's default local selection works without a saved engine and uploads to the local route", async () => {
+	const f = await fixture();
+	f.state.selectedOverride = "sensevoice";
+	await f.mount();
+	await act(async () => { f.dictation.toggle(); });
+	assert.equal(f.dictation.phase, "recording");
+	Worklet.current.audio(new Int16Array([4, -5]));
+	let done!: Promise<void>;
+	await act(async () => { done = f.dictation.finish(); });
+	assert.equal(f.state.uploads[0]!.url, "/api/stt/transcribe/sensevoice");
+	const config = JSON.parse(decodeURIComponent(new Headers(f.state.uploads[0]!.init.headers).get("x-dictation-config")!));
+	assert.equal(config.engine, "sensevoice");
+	await act(async () => { f.state.batch.resolve(Response.json({ text: "本地转写" })); await done; });
+	assert.deepEqual(f.state.appends, ["本地转写"]);
+	assert.equal(f.dictation.phase, "idle");
+});
+
+test("sensevoice: a missing local model refuses before the mic and asks for its download", async () => {
+	const f = await fixture();
+	f.state.local.sensevoice = "missing";
+	f.state.record.dictation = { engine: "sensevoice", language: "pl" };
+	await f.mount();
+	await act(async () => { f.dictation.toggle(); });
+	assert.equal(f.dictation.phase, "idle");
+	assert.equal(f.dictation.error, "Download the SenseVoice speech model");
+	assert.equal(f.dictation.setupRow, "dictation");
+	assert.equal(f.state.captures, 0);
+	assert.equal(f.state.uploads.length, 0);
+});
+
+test("sensevoice: the Chinese UI reports the missing model in Chinese", async () => {
+	const f = await fixture("pl", undefined, "zh-CN");
+	f.state.local.sensevoice = "missing";
+	f.state.record.dictation = { engine: "sensevoice", language: "pl" };
+	await f.mount();
+	await act(async () => { f.dictation.toggle(); });
+	assert.equal(f.dictation.error, "请先下载 SenseVoice 语音模型");
+	assert.equal(f.dictation.setupRow, "dictation");
+	assert.equal(f.dictation.phase, "idle");
+	assert.equal(f.state.captures, 0);
+});
 
 test("stop flushes the live source before stopping the mic and finishes after the drained tail", async () => {
 	const f = await fixture(); await f.mount();

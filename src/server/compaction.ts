@@ -51,6 +51,7 @@ import type { PiEngine } from "../agent/models.ts";
 import { runSubagent } from "../agent/subagents/pi-run.ts";
 import { ANTIGRAVITY_PROVIDER } from "../agent/antigravity/constants.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
+import { withLanguagePolicy } from "../../lib/i18n/language-policy.ts";
 
 /** The summarizer's system prompt — server-owned operational framing,
  *  not model-facing doctrine (buildCompactionPrompt carries the shape). */
@@ -80,7 +81,7 @@ async function subagentSummarizer(prompt: string, engine: PiEngine): Promise<{ s
 		role: "researcher" as never,
 		prompt,
 		engine,
-		systemPrompt: SUMMARIZER_SYSTEM_PROMPT,
+		systemPrompt: withLanguagePolicy(SUMMARIZER_SYSTEM_PROMPT),
 		// Operational work for the foreground conversation, not a worker task.
 		bypassWorkerRequestAdmission: true,
 		onUsage: (u) => {

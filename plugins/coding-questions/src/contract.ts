@@ -1,5 +1,6 @@
 import type { PluginProblemTypeDefinition, PluginQuestionTypeDefinition } from "learnharness-plugin-api";
 import type { CodingTests } from "./test-result.ts";
+import { english, type Translate } from "./i18n.ts";
 
 export const QUESTION_TYPE_ID = "code";
 export const PROBLEM_TYPE_ID = "code";
@@ -82,12 +83,12 @@ export const problemDefinition = {
 } satisfies PluginProblemTypeDefinition;
 
 /** Narrow the public plain-schema payload without relying on a TypeBox-only static brand. */
-export function readTests(payload: unknown): CodingTests {
-  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Coding question payload is unavailable.");
+export function readTests(payload: unknown, t: Translate = english): CodingTests {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) throw new Error(t("Coding question payload is unavailable."));
   const tests = (payload as Record<string, unknown>).tests;
-  if (tests === null || typeof tests !== "object" || Array.isArray(tests)) throw new Error("Coding question test recipe is unavailable.");
+  if (tests === null || typeof tests !== "object" || Array.isArray(tests)) throw new Error(t("Coding question test recipe is unavailable."));
   const recipe = tests as Record<string, unknown>;
-  if (typeof recipe.program !== "string" || !/\S/.test(recipe.program) || !Array.isArray(recipe.args) || !recipe.args.every(arg => typeof arg === "string") || typeof recipe.code !== "string" || !/\S/.test(recipe.code)) throw new Error("Coding question test recipe is invalid.");
+  if (typeof recipe.program !== "string" || !/\S/.test(recipe.program) || !Array.isArray(recipe.args) || !recipe.args.every(arg => typeof arg === "string") || typeof recipe.code !== "string" || !/\S/.test(recipe.code)) throw new Error(t("Coding question test recipe is invalid."));
   return { program: recipe.program, args: recipe.args, code: recipe.code };
 }
 

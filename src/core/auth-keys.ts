@@ -18,6 +18,9 @@
  * have shapes worth checking and docs worth showing).
  */
 
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+
 /** One curated key entry. `id` is the env-var/file key name. */
 export interface AuthKeyInfo {
 	id: string;
@@ -189,17 +192,17 @@ export type KeyShapeResult = { ok: true } | { ok: false; error: string };
  * ~12, no whitespace). OPENROUTER_API_KEY moved to the generic guard with
  * the provider-keys interlude — no sk-or family check anymore.
  */
-export function validateKeyShape(id: string, rawValue: string): KeyShapeResult {
+export function validateKeyShape(id: string, rawValue: string, locale: Locale = "en"): KeyShapeResult {
 	const value = rawValue.trim();
 	const nonEmpty = (min: number) =>
 		value.length >= min && !/\s/.test(value)
 			? { ok: true as const }
-			: { ok: false as const, error: `${id} must be at least ${min} characters with no whitespace` };
+			: { ok: false as const, error: translate(locale, "{id} must be at least {min} characters with no whitespace", { id, min }) };
 	switch (id) {
 		case "TAVILY_API_KEY":
 			return value.startsWith("tvly-")
 				? nonEmpty(20)
-				: { ok: false, error: `${id} must start with "tvly-" (Tavily's key format)` };
+				: { ok: false, error: translate(locale, "{id} must start with \"tvly-\" (Tavily's key format)", { id }) };
 		case "BRAVE_API_KEY":
 			// No public format — a length floor + paste hygiene only.
 			return nonEmpty(20);
@@ -211,21 +214,21 @@ export function validateKeyShape(id: string, rawValue: string): KeyShapeResult {
 		case "FIRECRAWL_API_KEY":
 			return value.startsWith("fc-")
 				? nonEmpty(20)
-				: { ok: false, error: `${id} must start with "fc-" (Firecrawl's key format)` };
+				: { ok: false, error: translate(locale, "{id} must start with \"fc-\" (Firecrawl's key format)", { id }) };
 		case "DEEPGRAM_API_KEY":
 			// No public format — the length floor only catches truncated pastes.
 			return nonEmpty(20);
 		default:
-			return { ok: false, error: `unknown key "${id}" (supported: ${[...AUTH_KEY_IDS].join(", ")})` };
+			return { ok: false, error: translate(locale, "unknown key \"{id}\" (supported: {supported})", { id, supported: [...AUTH_KEY_IDS].join(", ") }) };
 	}
 }
 
 /** The generic truncation guard for MODEL-PROVIDER keys (families vary —
  *  only paste hygiene applies; owner spec: trim, no whitespace, min 12). */
-export function genericProviderKeyGuard(id: string, rawValue: string): KeyShapeResult {
+export function genericProviderKeyGuard(id: string, rawValue: string, locale: Locale = "en"): KeyShapeResult {
 	const value = rawValue.trim();
 	if (value.length >= 12 && !/\s/.test(value)) return { ok: true };
-	return { ok: false, error: `${id} must be at least 12 characters with no whitespace` };
+	return { ok: false, error: translate(locale, "{id} must be at least 12 characters with no whitespace", { id }) };
 }
 
 /** A masked key never leaves the server as plaintext (owner decision:

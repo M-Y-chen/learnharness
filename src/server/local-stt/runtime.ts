@@ -1,7 +1,7 @@
 /** Native inference lives in a disposable child, never in the server process. */
 import { fork, type ChildProcess, type ForkOptions } from "node:child_process";
 import path from "node:path";
-import { LOCAL_STT_MAX_BYTES } from "../../core/local-stt.ts";
+import { DEFAULT_LOCAL_STT_FAMILY, LOCAL_STT_MAX_BYTES, type LocalSttFamily } from "../../core/local-stt.ts";
 
 export const LOCAL_STT_IDLE_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 5 * 60_000;
@@ -103,7 +103,7 @@ export function createLocalTranscriber(options: LocalTranscriberOptions = {}) {
 		return current;
 	}
 
-	async function run(dir: string, pcm: Uint8Array, signal: AbortSignal): Promise<string> {
+	async function run(dir: string, pcm: Uint8Array, signal: AbortSignal, family: LocalSttFamily): Promise<string> {
 		if (worker?.stopping) await waitForClose(worker, signal);
 		signal.throwIfAborted();
 		if (stopping) throw new Error("On-device dictation is stopping");
@@ -115,7 +115,7 @@ export function createLocalTranscriber(options: LocalTranscriberOptions = {}) {
 			return await new Promise<string>((resolve, reject) => {
 				current.pending = { id, resolve, reject };
 				try {
-					current.proc.send({ id, type: "transcribe", dir, pcm }, (error) => {
+					current.proc.send({ id, type: "transcribe", dir, family, pcm }, (error) => {
 						if (error && current.pending?.id === id) terminate(current, new Error(LOCAL_STT_CRASHED));
 					});
 				} catch {
@@ -129,7 +129,7 @@ export function createLocalTranscriber(options: LocalTranscriberOptions = {}) {
 
 	return {
 		/** Bounded admission: one clip in flight, no unbounded queue of PCM. */
-		async transcribe(dir: string, pcm: Uint8Array, signal: AbortSignal): Promise<string> {
+		async transcribe(dir: string, pcm: Uint8Array, signal: AbortSignal, family: LocalSttFamily = DEFAULT_LOCAL_STT_FAMILY): Promise<string> {
 			signal.throwIfAborted();
 			if (pcm.byteLength > LOCAL_STT_MAX_BYTES || pcm.byteLength % 2) throw new Error("Invalid on-device audio size");
 			if (busy || stopping) throw new Error("On-device dictation is already busy");
@@ -139,7 +139,7 @@ export function createLocalTranscriber(options: LocalTranscriberOptions = {}) {
 			operation = new AbortController();
 			const deadline = AbortSignal.any([signal, operation.signal, AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS)]);
 			try {
-				return await run(dir, pcm, deadline);
+				return await run(dir, pcm, deadline, family);
 			} finally {
 				busy = false;
 				operation = null;

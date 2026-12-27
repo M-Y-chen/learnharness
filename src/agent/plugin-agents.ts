@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Agent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import { createAppAgent } from "./app-agent.ts";
+import { withLanguagePolicy } from "../../lib/i18n/language-policy.ts";
 import { closeLiveAcpSession, commitLiveAcpSession, verifyAcpExternalInputOccurrence, type AcpPendingExternalInput, type RunAcpBinary } from "./antigravity/acp-agent.ts";
 import type { AssistantMessage, JsonValue, ToolResultMessage, Usage } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
@@ -297,7 +298,7 @@ export function createPluginAgentService(deps: PluginAgentServiceDeps): PluginAg
 				const agent = createAppAgent({
 					sessionId: s.record.id,
 					initialState: {
-						systemPrompt: d.instructions, model: engine.model,
+						systemPrompt: withLanguagePolicy(d.instructions), model: engine.model,
 						thinkingLevel: engine.level ?? d.model.thinkingLevel,
 						// Native fingerprints and handoff indices address the durable
 						// history; omit unsafe old batches from handoff context only.

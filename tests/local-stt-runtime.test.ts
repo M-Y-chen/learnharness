@@ -9,7 +9,7 @@ import { LOCAL_STT_MAX_BYTES } from "../src/core/local-stt.ts";
 
 class FakeWorker extends EventEmitter {
 	killed = false;
-	message?: { id: number; dir: string; pcm: Uint8Array };
+	message?: { id: number; dir: string; pcm: Uint8Array; family?: string };
 	send(message: typeof this.message, done: (error: Error | null) => void) {
 		this.message = message;
 		done(null);
@@ -37,14 +37,23 @@ function fixture(overrides: Parameters<typeof createLocalTranscriber>[0] = {}) {
 }
 
 const signal = () => new AbortController().signal;
-const { splitAtQuietPoints, pcm16ToFloat32 } = createRequire(import.meta.url)("../src/server/local-stt/split.cjs") as {
+const { splitAtQuietPoints, pcm16ToFloat32, stripSenseVoiceTags } = createRequire(import.meta.url)("../src/server/local-stt/split.cjs") as {
 	splitAtQuietPoints: (samples: Float32Array, sampleRate: number, maxSeconds?: number) => [number, number][];
 	pcm16ToFloat32: (pcm: Uint8Array) => Float32Array;
+	stripSenseVoiceTags: (text: string) => string;
 };
 
 test("PCM conversion respects little-endian signs and subarray offsets", () => {
 	const pcm = new Uint8Array([99, 0, 128, 0, 0, 255, 127, 99]);
 	assert.deepEqual([...pcm16ToFloat32(pcm.subarray(1, 7))], [-1, 0, 32767 / 32768]);
+});
+
+test("SenseVoice rich-transcription tags are stripped and plain text is untouched", () => {
+	assert.equal(stripSenseVoiceTags("<|zh|><|NEUTRAL|><|Speech|><|woitn|>今天天气很好。"), "今天天气很好。");
+	assert.equal(stripSenseVoiceTags("<|en|><|HAPPY|><|Speech|><|withitn|>Hello, world!"), "Hello, world!");
+	assert.equal(stripSenseVoiceTags("  Hello <|BGM|> world  "), "Hello world");
+	assert.equal(stripSenseVoiceTags("plain text"), "plain text");
+	assert.equal(stripSenseVoiceTags("<|zh|><|NEUTRAL|>"), "");
 });
 
 test("long audio is split into bounded adjacent windows with a cut in the quiet frame", () => {
@@ -83,6 +92,21 @@ test("idle worker shutdown fences the next request until close; old child cannot
 	assert.equal(await next, "next");
 	const stop = transcriber.stop();
 	child(1).close();
+	await stop;
+});
+
+test("the worker message carries the model family; legacy callers keep Parakeet", async () => {
+	const { transcriber, child, clip } = fixture();
+	const first = transcriber.transcribe("model", clip, signal());
+	assert.equal(child(0).message?.family, "parakeet");
+	child(0).answer("first");
+	assert.equal(await first, "first");
+	const second = transcriber.transcribe("model", clip, signal(), "sensevoice");
+	assert.equal(child(0).message?.family, "sensevoice");
+	child(0).answer("second");
+	assert.equal(await second, "second");
+	const stop = transcriber.stop();
+	child(0).close();
 	await stop;
 });
 
@@ -142,6 +166,9 @@ test("invalid audio never spawns and silence succeeds through real child without
 	await assert.rejects(transcriber.transcribe("model", new Uint8Array(LOCAL_STT_MAX_BYTES + 2), signal()), /size/);
 	assert.equal(children.length, 0);
 	const real = createLocalTranscriber();
-	try { assert.equal(await real.transcribe("not-a-model", new Uint8Array(32_000), signal()), ""); }
+	try {
+		assert.equal(await real.transcribe("not-a-model", new Uint8Array(32_000), signal()), "");
+		assert.equal(await real.transcribe("not-a-model", new Uint8Array(32_000), signal(), "sensevoice"), "");
+	}
 	finally { await real.stop(); }
 });

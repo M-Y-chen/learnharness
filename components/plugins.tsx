@@ -10,6 +10,9 @@ import { BUILTIN_MERMAID_LANGUAGE, reservedToolRendererNames } from "@/component
 import { rightPanelLayouts } from "./right-panel-layout";
 import { openRegisteredSidePanel } from "./right-panel-restoration";
 import { closeRegisteredPageWindow, openRegisteredPageWindow } from "./registered-page-windows";
+import { useLocale } from "@/lib/i18n/react.tsx";
+import { translate } from "@/lib/i18n/translate.ts";
+import type { Locale } from "@/lib/i18n/locale.ts";
 
 const EMPTY: PluginSnapshot = { plugins: [], codeBlocks: [], toolRenderers: [], directory: "", conflicts: [], loading: true, refreshing: false };
 const emptySubscribe = () => () => {};
@@ -19,11 +22,11 @@ const PluginsContext = createContext<{ manager: PluginFrontendManager | null; sn
 /** A deferred last-release makes React StrictMode's setup/cleanup/setup one
  * activation lifetime, while a genuine provider teardown still disposes. */
 export function createPluginWindowOwner(host: PluginHost) {
-	const uiStore = createPluginUiStore();
-	const manager = new PluginFrontendManager({ ...host, createUi: host.createUi ?? uiStore.createUi,
+	const uiStore = createPluginUiStore(() => host.locale ?? "en");
+	const manager = new PluginFrontendManager({ ...host, get locale() { return host.locale; }, createUi: host.createUi ?? uiStore.createUi,
 		openRegisteredSidePanel: host.openRegisteredSidePanel ?? openRegisteredSidePanel,
-		openRegisteredPageWindow: host.openRegisteredPageWindow ?? ((source, target) => openRegisteredPageWindow(uiStore, source, target)),
-		closeRegisteredPageWindow: host.closeRegisteredPageWindow ?? closeRegisteredPageWindow,
+		openRegisteredPageWindow: host.openRegisteredPageWindow ?? ((source, target) => openRegisteredPageWindow(uiStore, source, target, host.locale ?? "en")),
+		closeRegisteredPageWindow: host.closeRegisteredPageWindow ?? ((source, target) => closeRegisteredPageWindow(source, target, host.locale ?? "en")),
 		prunePageWindowIntents: host.prunePageWindowIntents ?? (keep => {
 			if (typeof document !== "undefined") rightPanelLayouts(document).prunePageWindows(keep);
 		}),
@@ -63,7 +66,7 @@ declare global {
 /** The external module must be imported by the BROWSER, not rewritten into a
  * Next/Webpack chunk. This public module installs the native import wrapper;
  * await its load event before ever asking it to import a package asset. */
-export async function importPluginModule(url: string): Promise<PluginFrontendModule> {
+export async function importPluginModule(url: string, locale: Locale = "en"): Promise<PluginFrontendModule> {
 	if (!window.__lhImportPlugin) {
 		window.__lhPluginLoader ??= new Promise<void>((resolve, reject) => {
 			const script = document.createElement("script");
@@ -71,9 +74,9 @@ export async function importPluginModule(url: string): Promise<PluginFrontendMod
 			script.src = "/plugin-loader.js";
 			script.onload = () => {
 				if (window.__lhImportPlugin) resolve();
-				else reject(new Error("Plugin module loader did not initialize"));
+				else reject(new Error(translate(locale, "Plugin module loader did not initialize")));
 			};
-			script.onerror = () => { script.remove(); reject(new Error("Plugin module loader could not be loaded")); };
+			script.onerror = () => { script.remove(); reject(new Error(translate(locale, "Plugin module loader could not be loaded"))); };
 			document.head.appendChild(script);
 		}).catch(error => { window.__lhPluginLoader = undefined; throw error; });
 		await window.__lhPluginLoader;
@@ -85,15 +88,21 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 	const hub = useNotifyHub();
 	if (!hub) throw new Error("useNotifyHub requires <ServerEventsProvider>");
 	const router = useRouter();
+	const locale = useLocale();
 	const routerRef = useRef(router);
 	routerRef.current = router;
+	const localeRef = useRef(locale);
+	localeRef.current = locale;
 	const [manager, setManager] = useState<PluginFrontendManager | null>(null);
 	const [uiStore, setUiStore] = useState<ReturnType<typeof createPluginUiStore> | null>(null);
 	useEffect(() => {
 		if (!window.__lhPluginWindow || window.__lhPluginWindow.disposed) {
 			window.__lhPluginWindow = createPluginWindowOwner({
 				reservedCodeBlockLanguages: [BUILTIN_MERMAID_LANGUAGE], reservedToolNames: reservedToolRendererNames(),
-				fetch: (...args) => fetch(...args), importModule: importPluginModule,
+				// Read at activation time so plugin chrome follows the active locale;
+				// a language switch reloads the page (and re-activates plugins).
+				get locale() { return localeRef.current; },
+				fetch: (...args) => fetch(...args), importModule: url => importPluginModule(url, localeRef.current),
 				pathname: () => window.location.pathname, navigate: path => routerRef.current.push(path),
 				openSettings: pluginId => window.dispatchEvent(new CustomEvent("lh:open-plugin-settings", { detail: pluginId })),
 				style: (url, onError) => {

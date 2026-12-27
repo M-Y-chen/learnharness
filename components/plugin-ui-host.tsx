@@ -34,6 +34,9 @@ import type { RegisteredPageWindowSource } from "./plugin-manager";
 import { createDockablePageWidget, type DockablePageWidget } from "./dockable-page-widget";
 import { onRightPanelEntryHidden, type RightPanelState } from "./right-panel-state";
 import { isInteractionElementVisible, useInteractionLayers, useOptionalInteractionLayers, type CloseOutcome, type CloseReason, type InteractionLayersController } from "@/components/interaction-layers";
+import { useT } from "@/lib/i18n/react.tsx";
+import { translate } from "@/lib/i18n/translate.ts";
+import type { Locale } from "@/lib/i18n/locale.ts";
 export { PluginSettingsRows } from "@/components/plugin-settings-rows";
 
 const openRegisteredWidget = Symbol();
@@ -137,8 +140,9 @@ function orderedChoiceKeys<T>(options: readonly T[], key: (option: T) => string,
 }
 
 /** Imperative plugin calls become portals in the host tree, never isolated React roots. */
-export function createPluginUiStore() {
+export function createPluginUiStore(getLocale: () => Locale = () => "en") {
 	let serial = 0;
+	const locale = () => getLocale() ?? "en";
 	let snapshot: readonly WidgetEntry[] = [];
 	let interactions: InteractionLayersController | null = null;
 	const listeners = new Set<() => void>();
@@ -272,7 +276,7 @@ export function createPluginUiStore() {
 				if (lifetime.aborted || options.signal.aborted) return { update() {}, dispose() {} };
 				const dockable = options.dockable === true;
 				const props = (explicitOptions ? propsOrOptions : targetOrProps) as Props;
-				const boundary = registered?.boundary ?? requireSurfaceBoundary(explicitOptions ? targetOrProps as PluginSurfaceTarget : findCurrentSurfaceBoundary(document)?.target);
+				const boundary = registered?.boundary ?? requireSurfaceBoundary(explicitOptions ? targetOrProps as PluginSurfaceTarget : findCurrentSurfaceBoundary(document)?.target, locale());
 				const original = kind === "cover" ? boundary.stack!.querySelector<HTMLElement>("[data-session-surface-mounts]")! : boundary.body;
 				const focused = original.ownerDocument.activeElement;
 				const opener = !registered?.passive && focused instanceof HTMLElement ? focused : null;
@@ -313,7 +317,7 @@ export function createPluginUiStore() {
 						expirePopups: roots => {
 							for (const item of [...snapshot].reverse()) if (item.runtime.anchor && roots.some(root => root.contains(item.runtime.anchor!))) item.runtime.dispose();
 						} });
-					if (registered?.pinned && !runtime.dock?.attachRestored(registered.pinned)) throw new Error("Pinned page window target is no longer active");
+					if (registered?.pinned && !runtime.dock?.attachRestored(registered.pinned)) throw new Error(translate(locale(), "Pinned page window target is no longer active"));
 				});
 			}
 			function focusable<Props extends { disabled?: boolean }>(container: HTMLElement, props: Props, options: PluginWidgetOptions,
@@ -466,10 +470,10 @@ export function createPluginUiStore() {
 					const options = explicitOptions ?? propsOrOptions as PluginWidgetOptions;
 					if (lifetime.aborted || options.signal.aborted) return { update() {}, dispose() {} };
 					const props = (explicitOptions ? propsOrOptions : targetOrProps) as PluginSidePanelProps;
-					const boundary = requireSurfaceBoundary(explicitOptions ? targetOrProps as PluginSurfaceTarget : findCurrentSurfaceBoundary(document)?.target);
+					const boundary = requireSurfaceBoundary(explicitOptions ? targetOrProps as PluginSurfaceTarget : findCurrentSurfaceBoundary(document)?.target, locale());
 					const panel = boundary.rightPanel;
 					const slot = panel?.region.querySelector<HTMLElement>("[data-right-panel-mounts]");
-					if (!panel || !slot?.isConnected) throw new Error("Right panel target is no longer active");
+					if (!panel || !slot?.isConnected) throw new Error(translate(locale(), "Right panel target is no longer active"));
 					return mount(slot, props, options, (props, runtime) => <div role="region" aria-label={props.title} data-plugin-shortcut-owner={pluginId}
 						className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 						<div className="min-h-0 flex-1 overflow-auto"><PluginContent content={props.content} runtime={runtime} className="h-full w-full" /></div>
@@ -562,6 +566,7 @@ function PluginContent({ content, runtime, className }: Pick<PluginDialogProps, 
 }
 
 function PluginDialog({ title, content, onClose, runtime, opener }: PluginDialogProps & { runtime: Runtime; opener: HTMLElement | null }) {
+	const t = useT();
 	const controller = useInteractionLayers();
 	const ownerId = useRef(controller.ownerOf(opener)?.id ?? null);
 	const closing = useRef(false);
@@ -580,7 +585,7 @@ function PluginDialog({ title, content, onClose, runtime, opener }: PluginDialog
 		<div data-plugin-ui-dialog-scroll="" className="min-h-0 overflow-y-auto p-5">
 			<PluginContent content={content} runtime={runtime} />
 		</div>
-		<button type="button" aria-label="Close dialog" title="Close" onClick={close}
+		<button type="button" aria-label={t("Close dialog")} title={t("Close")} onClick={close}
 			className="absolute right-2 top-2 z-10 size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
 			<svg viewBox="0 0 16 16" className="mx-auto size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
 				<path d="M4 4l8 8M12 4l-8 8" />

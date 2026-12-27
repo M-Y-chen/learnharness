@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentEvent, AgentTool } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage, Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
+import { withLanguagePolicy } from "../../lib/i18n/language-policy.ts";
 import type { PluginTaskRecordStore } from "../core/ports.ts";
 import type { PluginCallPurpose, PluginModelSpec } from "../core/plugin-agents.ts";
 import type { PluginInferenceOptions } from "../core/plugins.ts";
@@ -217,7 +218,7 @@ export function createPluginWorkerService(deps: PluginWorkerServiceDeps): Plugin
 				}
 				commit(t, { ...t.record, messages });
 			};
-			await runSubagent(tools, { engine, systemPrompt: d.instructions, messages: clone(t.record.messages), maxTurns: t.record.maxTurns, abortSignal: t.controller.signal,
+			await runSubagent(tools, { engine, systemPrompt: withLanguagePolicy(d.instructions), messages: clone(t.record.messages), maxTurns: t.record.maxTurns, abortSignal: t.controller.signal,
 				runAcp: deps.runAcp,
 				beforeRequest: nativeAcp ? async () => {
 					active();

@@ -1,5 +1,6 @@
-import { deleteFolderWithSessions, readOrganizationAction, SourceDeletionError, SourceOrganizationInputError } from "@/src/server";
+import { currentUiLocale, deleteFolderWithSessions, readOrganizationAction, SourceDeletionError, SourceOrganizationInputError } from "@/src/server";
 import { emit, type ChatDeleteMode } from "@/src/core";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -12,12 +13,13 @@ export const dynamic = "force-dynamic";
  */
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
+	const locale = currentUiLocale();
 	const mode = new URL(request.url).searchParams.get("mode") as ChatDeleteMode;
 	try { return Response.json({ ok: true, ...(await deleteFolderWithSessions(id, mode, await readOrganizationAction(request))) }); }
 	catch (error) {
 		if (error instanceof SourceDeletionError) return Response.json({ error: error.message, code: error.code, ...(error.report ? { report: error.report } : {}) }, { status: error.status });
 		if (error instanceof SourceOrganizationInputError) return Response.json({ error: error.message, code: "bad_folder_scope" }, { status: 400 });
-		return Response.json({ error: "Could not finish deleting the folder. Some sessions may already have been removed; refresh or retry.", code: "error" }, { status: 500 });
+		return Response.json({ error: translate(locale, "Could not finish deleting the folder. Some sessions may already have been removed; refresh or retry."), code: "error" }, { status: 500 });
 	} finally {
 		emit("sources-changed", {}); emit("chats-changed", {}); emit("activity-changed", {});
 	}

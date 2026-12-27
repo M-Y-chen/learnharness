@@ -9,8 +9,9 @@
  * checkpoints coverage per successful batch; later failures are reflected
  * in session coverage.
  */
-import { ModelsNotConfiguredError, ProviderKeyMissingError } from "@/src/core";
+import { AUTH_PROVIDER_KEYS, ModelsNotConfiguredError, ProviderKeyMissingError } from "@/src/core";
 import {
+	currentUiLocale,
 	extraction,
 	ExtractionStageUnavailableError,
 	formatExtractionError,
@@ -22,30 +23,40 @@ import {
 	deletionPendingResponse,
 	stores,
 } from "@/src/server";
+import { translate, translateKnown } from "@/lib/i18n/translate.ts";
+import type { Locale } from "@/lib/i18n/locale.ts";
 
 export const dynamic = "force-dynamic";
 
+/** Localize a provider-key refusal envelope's display text; codes stay intact. */
+function providerKeyError(error: string, provider: string, locale: Locale): string {
+	const label = AUTH_PROVIDER_KEYS.find((entry) => entry.id === provider)?.label;
+	if (label && error.startsWith(`No ${label} `)) return translate(locale, "No {provider} key is set — add one in Settings → Providers", { provider: label });
+	return translateKnown(locale, error);
+}
+
 export async function POST(request: Request) {
+	const locale = currentUiLocale();
 	let body: unknown;
 	try {
 		body = await request.json();
 	} catch {
-		return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+		return Response.json({ error: translate(locale, "Invalid JSON body") }, { status: 400 });
 	}
 	if (!body || typeof body !== "object" || Array.isArray(body)) {
-		return Response.json({ error: "Body must be {chatId: string}" }, { status: 400 });
+		return Response.json({ error: translate(locale, "Body must be {chatId: string}") }, { status: 400 });
 	}
 	const chatId = (body as { chatId?: unknown }).chatId;
 	if (typeof chatId !== "string" || chatId === "") {
-		return Response.json({ error: "Body must be {chatId: string}" }, { status: 400 });
+		return Response.json({ error: translate(locale, "Body must be {chatId: string}") }, { status: 400 });
 	}
 	const record = getChat(chatId);
 	if (!record) {
-		return Response.json({ error: "Unknown chat" }, { status: 404 });
+		return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 	}
 	if (chatDeletionReserved(chatId)) return deletionPendingResponse();
 	if (record.kind === "practice") {
-		return Response.json({ error: "Practice sessions do not extract into the knowledge graph." }, { status: 400 });
+		return Response.json({ error: translate(locale, "Practice sessions do not extract into the knowledge graph.") }, { status: 400 });
 	}
 	try {
 		let canUseGraphRecord: ((chat: typeof record | null) => boolean) | undefined;
@@ -55,7 +66,7 @@ export async function POST(request: Request) {
 			const target = await resolveChatRecord(record);
 			if (chatDeletionReserved(chatId)) return deletionPendingResponse();
 			if (target.status === "unavailable" || (target.status === "graph" && target.isCurrent && !target.isCurrent(getChat(chatId)))) {
-				return Response.json({ error: "This session's saved record is unavailable for extraction", code: "record-kind-unavailable", recordKindId: target.recordKindId }, { status: 409 });
+				return Response.json({ error: translate(locale, "This session's saved record is unavailable for extraction"), code: "record-kind-unavailable", recordKindId: target.recordKindId }, { status: 409 });
 			}
 			if (target.status === "none") {
 				return Response.json({ started: false }, { status: 200 });
@@ -71,21 +82,21 @@ export async function POST(request: Request) {
 					case "nothing": case "below-threshold":
 						return Response.json({ started: false }, { status: 200 });
 					case "missing":
-						return Response.json({ error: "Unknown chat" }, { status: 404 });
+						return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 					case "unavailable":
-						return Response.json({ error: "This session's saved record is unavailable for extraction", code: "record-kind-unavailable", recordKindId: target.recordKindId }, { status: 409 });
+						return Response.json({ error: translate(locale, "This session's saved record is unavailable for extraction"), code: "record-kind-unavailable", recordKindId: target.recordKindId }, { status: 409 });
 					case "extraction-off":
-						return Response.json({ error: `Extraction into ${target.label} is turned off`, code: "record-extraction-disabled", recordKindId: target.recordKindId }, { status: 409 });
+						return Response.json({ error: translate(locale, "Extraction into {label} is turned off", { label: target.label }), code: "record-extraction-disabled", recordKindId: target.recordKindId }, { status: 409 });
 					case "deletion_pending":
 						return deletionPendingResponse();
 					case "busy":
-						return Response.json({ error: "An extraction run is already in flight for this session" }, { status: 409 });
+						return Response.json({ error: translate(locale, "An extraction run is already in flight for this session") }, { status: 409 });
 					case "failed":
-						return Response.json({ error: admission.error, code: "extraction-failed" }, { status: 503 });
+						return Response.json({ error: translateKnown(locale, admission.error), code: "extraction-failed" }, { status: 503 });
 				}
 			}
 			if (readSettingsRecord()?.graph?.enabled === false) {
-				return Response.json({ error: "Extraction into the knowledge graph is turned off", code: "record-extraction-disabled", recordKindId: target.recordKindId }, { status: 409 });
+				return Response.json({ error: translate(locale, "Extraction into the knowledge graph is turned off"), code: "record-extraction-disabled", recordKindId: target.recordKindId }, { status: 409 });
 			}
 			canUseGraphRecord = (current) => target.isCurrent?.(current) !== false && readSettingsRecord()?.graph?.enabled !== false;
 			sessionSignal = target.sessionSignal;
@@ -93,10 +104,10 @@ export async function POST(request: Request) {
 		const started = await extraction.startExtraction(chatId, canUseGraphRecord, sessionSignal);
 		if (started.status === "deletion_pending") return deletionPendingResponse();
 		if (started.status === "already_running") {
-			return Response.json({ error: "An extraction run is already in flight for this session" }, { status: 409 });
+			return Response.json({ error: translate(locale, "An extraction run is already in flight for this session") }, { status: 409 });
 		}
 		if (started.status === "not_found") {
-			return Response.json({ error: "Unknown chat" }, { status: 404 });
+			return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 		}
 		if (started.status === "nothing_uncovered" || started.status === "cancelled") {
 			return Response.json({ started: false }, { status: 200 });
@@ -109,15 +120,15 @@ export async function POST(request: Request) {
 		return Response.json({ started: true }, { status: 202 });
 	} catch (err: unknown) {
 		if (err instanceof ModelsNotConfiguredError) {
-			return Response.json(err.envelope, { status: 503 });
+			return Response.json({ ...err.envelope, error: translate(locale, "No model configured — set up your models first") }, { status: 503 });
 		}
 		if (err instanceof ProviderKeyMissingError) {
-			return Response.json(err.envelope, { status: 503 });
+			return Response.json({ ...err.envelope, error: providerKeyError(err.envelope.error, err.envelope.provider, locale) }, { status: 503 });
 		}
 		if (err instanceof ExtractionStageUnavailableError) {
-			return Response.json({ error: err.message, code: "model_unavailable" }, { status: 503 });
+			return Response.json({ error: translateKnown(locale, err.message), code: "model_unavailable" }, { status: 503 });
 		}
 		console.error(`[chat ${chatId}] manual extraction failed to start:`, err);
-		return Response.json({ error: formatExtractionError(err) }, { status: 503 });
+		return Response.json({ error: translateKnown(locale, formatExtractionError(err)) }, { status: 503 });
 	}
 }

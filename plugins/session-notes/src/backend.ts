@@ -4,22 +4,23 @@ import { lstat, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import type { NoteSnapshot, SaveResult } from "./storage.ts";
+import { english, translator, type Translate } from "./i18n.ts";
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const revisionOf = (content: Uint8Array) => createHash("sha256").update(content).digest("hex");
 
-function args(input: unknown, keys: readonly string[]): Record<string, unknown> & { sessionId: string } {
+function args(input: unknown, keys: readonly string[], t: Translate): Record<string, unknown> & { sessionId: string } {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
     Object.keys(input).length !== keys.length || keys.some(key => !Object.hasOwn(input, key)) ||
     !("sessionId" in input) || typeof input.sessionId !== "string" ||
     !/^[A-Za-z0-9_-]{1,250}$/.test(input.sessionId) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(input.sessionId)) {
-    throw new Error("Expected a valid saved session ID.");
+    throw new Error(t("Expected a valid saved session ID."));
   }
   return input as Record<string, unknown> & { sessionId: string };
 }
 
-async function readFile(file: string): Promise<NoteSnapshot> {
-  const unsafe = () => new Error("The note is not a regular file.");
+async function readFile(file: string, t: Translate = english): Promise<NoteSnapshot> {
+  const unsafe = () => new Error(t("The note is not a regular file."));
   try {
     if (!(await lstat(file)).isFile()) throw unsafe();
     const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -35,21 +36,22 @@ async function readFile(file: string): Promise<NoteSnapshot> {
   }
 }
 
-type Context = Pick<PluginBackendContext, "dataDirectory" | "signal" | "handle"> & {
+type Context = Pick<PluginBackendContext, "dataDirectory" | "signal" | "handle" | "t"> & {
   learning: Pick<PluginBackendContext["learning"], "getSession">;
 };
 
 export function activate(ctx: Context): () => Promise<void> {
+  const t = translator(ctx);
   let disposed = false;
   const pending = new Map<string, Promise<unknown>>();
   function requireActive() {
-    if (disposed || ctx.signal.aborted) throw new Error("Session Notes is disabled.");
+    if (disposed || ctx.signal.aborted) throw new Error(t("Session Notes is disabled."));
   }
   function requireSession(id: string) {
     requireActive();
     const saved = ctx.learning.getSession(id);
     if (!saved || saved.id !== id) {
-      throw new Error("Notes are only available for saved sessions.");
+      throw new Error(t("Notes are only available for saved sessions."));
     }
   }
   function ordered<T>(sessionId: string, operation: (file: string) => Promise<T>): Promise<T> {
@@ -65,19 +67,19 @@ export function activate(ctx: Context): () => Promise<void> {
     return job;
   }
   const read = ctx.handle("read-note", input => {
-    const { sessionId } = args(input, ["sessionId"]);
-    return ordered(sessionId, readFile);
+    const { sessionId } = args(input, ["sessionId"], t);
+      return ordered(sessionId, file => readFile(file, t));
   });
   const save = ctx.handle("save-note", input => {
-    const { sessionId, text, expected } = args(input, ["sessionId", "text", "expected"]);
+    const { sessionId, text, expected } = args(input, ["sessionId", "text", "expected"], t);
     if (typeof text !== "string" || /[\uD800-\uDFFF]/u.test(text) ||
       (expected !== null && (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected)))) {
-      throw new Error("Expected note text and a valid note revision.");
+      throw new Error(t("Expected note text and a valid note revision."));
     }
     return ordered(sessionId, async (file): Promise<SaveResult> => {
       const content = Buffer.from(text, "utf8");
       const revision = revisionOf(content);
-      const prior = await readFile(file);
+      const prior = await readFile(file, t);
       // An identical retry (such as a lost reply) needs no second write.
       if (prior.revision === revision) return { status: "saved", revision };
       if (prior.revision !== expected) return { status: "conflict" };
@@ -87,7 +89,7 @@ export function activate(ctx: Context): () => Promise<void> {
       const stage = await open(temporary, "wx", 0o600);
       try {
         try { await stage.writeFile(content); } finally { await stage.close(); }
-        if ((await readFile(file)).revision !== expected) return { status: "conflict" };
+        if ((await readFile(file, t)).revision !== expected) return { status: "conflict" };
         requireSession(sessionId);
         await rename(temporary, file);
         return { status: "saved", revision };

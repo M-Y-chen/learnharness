@@ -1,5 +1,6 @@
 import type { Api, Message, Model, TranscriptContext } from "@earendil-works/pi-ai";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
+import { withLanguagePolicy } from "../../../lib/i18n/language-policy.ts";
 
 /** Compare model-visible history, not app IDs, timestamps, usage, or Pi's added thinkingLevel. */
 export function conversationForReuse(messages: Message[]): unknown[] {
@@ -20,7 +21,9 @@ export function conversationForReuse(messages: Message[]): unknown[] {
 }
 
 export function configurationForReuse(model: Model<Api>, context: TranscriptContext, effort: string): unknown {
-	const systemPrompt = getCurrentSystemPrompt(context.messages);
+	// Must match the prompt toClaudeInput writes to --system-prompt-file, or a
+	// live CLI process could be reused across a language-policy change.
+	const systemPrompt = withLanguagePolicy(getCurrentSystemPrompt(context.messages));
 	const tools = getCurrentTools(context.messages);
 	// The wire is JSON: TypeBox's schema symbols are not CLI configuration.
 	return JSON.parse(JSON.stringify({ model, effort, systemPrompt, tools })) as unknown;

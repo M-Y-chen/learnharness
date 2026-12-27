@@ -7,6 +7,7 @@ import { useLiveRecording, type LiveRecording } from "@/components/dictation-sta
 import { closestThroughShadow, containsThroughShadow } from "@/components/focus-origin";
 import { isInteractionElementVisible, useOptionalInteractionLayers, type InteractionLayersController } from "@/components/interaction-layers";
 import { Hint } from "@/components/ui/hint";
+import { useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
 
 /** The mic is never on without a visible way to stop it: while a recording's
  * own Stop can't be seen, one other Stop shows. It goes in the page's top
@@ -22,11 +23,13 @@ const SAY_MS = 100;
  * cannot hold the button. */
 const BAR_ROOM_PX = 64;
 
-const WORDS: Record<LiveRecording["kind"], { label: string; name: string; announcement: string }> = {
-	composer: { label: "Stop", name: "Stop dictation", announcement: "Dictation is on" },
-	"side-question": { label: "Stop side question", name: "Stop side question dictation", announcement: "Side question dictation is on" },
-	plugin: { label: "Stop plugin mic", name: "Stop plugin mic dictation", announcement: "Plugin mic dictation is on" },
-};
+function recordingWords(t: TranslateFunction, kind: LiveRecording["kind"]): { label: string; name: string; announcement: string } {
+	switch (kind) {
+		case "composer": return { label: t("Stop"), name: t("Stop dictation"), announcement: t("Dictation is on") };
+		case "side-question": return { label: t("Stop side question"), name: t("Stop side question dictation"), announcement: t("Side question dictation is on") };
+		case "plugin": return { label: t("Stop plugin mic"), name: t("Stop plugin mic dictation"), announcement: t("Plugin mic dictation is on") };
+	}
+}
 
 type Place = { kind: "bar"; bar: HTMLElement } | { kind: "dialog"; host: HTMLElement } | { kind: "float" };
 /** The one sign on the page, if any. */
@@ -108,7 +111,8 @@ function placeFor(recording: LiveRecording, controller: InteractionLayersControl
 
 /** `compact` drops the words; left out, a narrow window drops them. */
 function SignButton({ recording, compact, namesShortcut }: { recording: LiveRecording; compact?: boolean; namesShortcut: boolean }) {
-	const words = WORDS[recording.kind];
+	const t = useT();
+	const words = recordingWords(t, recording.kind);
 	const full = compact === undefined ? "max-[30rem]:hidden" : compact ? "hidden" : "";
 	const small = compact === undefined ? "hidden max-[30rem]:block" : compact ? "" : "hidden";
 	return <>
@@ -180,6 +184,7 @@ function alignFloatingSign(holder: HTMLDivElement | null): void {
 /** Mounted once: decides where the sign goes, announces it, and draws it
  * wherever no top bar can. */
 export function RecordingSign() {
+	const t = useT();
 	const recording = useLiveRecording();
 	const controller = useOptionalInteractionLayers();
 	const current = useSign();
@@ -203,14 +208,14 @@ export function RecordingSign() {
 	const [body, setBody] = useState<HTMLElement | null>(null);
 	useEffect(() => setBody(document.body), []);
 	// Said once a recording: the text stays while the sign comes and goes.
-	const words = current && recording ? WORDS[recording.kind] : null;
+	const wordsKind = current && recording ? recording.kind : null;
 	const [said, setSaid] = useState("");
 	useEffect(() => {
 		if (!recording) { setSaid(""); return; }
-		if (!words) return;
-		const timer = setTimeout(() => setSaid(words.announcement), SAY_MS);
+		if (!wordsKind) return;
+		const timer = setTimeout(() => setSaid(recordingWords(t, wordsKind).announcement), SAY_MS);
 		return () => clearTimeout(timer);
-	}, [recording, words]);
+	}, [recording, wordsKind, t]);
 	// Inside the open dialog, so it is within that dialog's focus and
 	// screen reader boundary and a click is not a click on the backdrop.
 	const target = place?.kind === "dialog" ? place.host : body;

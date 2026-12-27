@@ -12,7 +12,8 @@
  * Every body is passed through sanitizeRenderSettings (src/core) before
  * touching disk: garbage clamps or falls back to defaults, never throws.
  */
-import { readRenderSettings, writeRenderSettings } from "@/src/server";
+import { currentUiLocale, readRenderSettings, writeRenderSettings } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ export async function PUT(request: Request) {
 	try {
 		body = await request.json();
 	} catch {
-		return Response.json({ error: "invalid JSON body" }, { status: 400 });
+		return Response.json({ error: translate(currentUiLocale(), "invalid JSON body") }, { status: 400 });
 	}
 	return Response.json(writeRenderSettings(body));
 }

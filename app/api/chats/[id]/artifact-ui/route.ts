@@ -10,12 +10,14 @@
  * { input: { messageId, inverted } } or targets no demo/visual steer.
  */
 import { setSteerUiInverted, type SteerDetails } from "@/src/core";
-import { getChat, stores } from "@/src/server";
+import { currentUiLocale, getChat, stores } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
 	const { id } = await ctx.params;
+	const locale = currentUiLocale();
 	const chat = getChat(id);
-	if (!chat) return Response.json({ error: "Unknown chat" }, { status: 404 });
+	if (!chat) return Response.json({ error: translate(locale, "Unknown chat") }, { status: 404 });
 
 	const body = (await req.json().catch(() => null)) as { input?: unknown } | null;
 	const input = body?.input as { messageId?: unknown; inverted?: unknown } | null | undefined;
@@ -25,14 +27,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 		typeof input.messageId !== "string" ||
 		typeof input.inverted !== "boolean"
 	) {
-		return Response.json({ error: "input must be { messageId: string, inverted: boolean }" }, { status: 400 });
+		return Response.json({ error: translate(locale, "input must be { messageId: string, inverted: boolean }") }, { status: 400 });
 	}
 
 	// Honesty: the target must actually be a demo/figure steer.
 	const target = chat.messages.find((m) => m.id === input.messageId);
 	const details = target ? ((target as { details?: unknown }).details as Partial<SteerDetails> | undefined) : undefined;
 	if (!details || (details.kind !== "demo" && details.kind !== "visual")) {
-		return Response.json({ error: "No demo/figure steer with that message id" }, { status: 400 });
+		return Response.json({ error: translate(locale, "No demo/figure steer with that message id") }, { status: 400 });
 	}
 
 	const messages = setSteerUiInverted(chat.messages, input.messageId, input.inverted);

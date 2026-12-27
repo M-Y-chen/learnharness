@@ -11,7 +11,8 @@
  * engine; only this route opts into the learner record projection.
  */
 import { sessionMarkdown } from "@/src/core";
-import { getChat } from "@/src/server";
+import { currentUiLocale, getChat } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 /** Filename-safe title (own module scope on purpose: tiny + pure). `ascii`
  *  keeps a-z0-9 only (the plain `filename` fallback); otherwise letters,
@@ -34,7 +35,7 @@ function slugify(title: string, ascii = true): string {
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
 	const { id } = await ctx.params;
 	const record = getChat(id);
-	if (!record) return Response.json({ error: "Unknown chat" }, { status: 404 });
+	if (!record) return Response.json({ error: translate(currentUiLocale(), "Unknown chat") }, { status: 404 });
 	const markdown = sessionMarkdown(record.messages, { title: record.title, anchors: false, learnerRecord: true, createdAt: record.createdAt });
 	return new Response(markdown, {
 		headers: {

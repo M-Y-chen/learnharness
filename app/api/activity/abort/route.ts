@@ -17,21 +17,23 @@
  * Extraction abort is idempotent by design (aborting with nothing in
  * flight is success — the blob is gone either way) -> 200.
  */
-import { abortExtraction, abortJob, abortPluginWorkerActivity, abortTurn } from "@/src/server";
+import { abortExtraction, abortJob, abortPluginWorkerActivity, abortTurn, currentUiLocale } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export async function POST(req: Request) {
+	const locale = currentUiLocale();
 	let body: unknown;
 	try {
 		body = await req.json();
 	} catch {
-		return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+		return Response.json({ error: translate(locale, "Invalid JSON body") }, { status: 400 });
 	}
 	const { kind, id } = (body ?? {}) as { kind?: string; id?: string };
 	if ((kind !== "job" && kind !== "plugin-worker" && kind !== "extraction" && kind !== "turn") || typeof id !== "string" || id === "") {
-		return Response.json({ error: 'Body must be {kind: "job"|"plugin-worker"|"extraction"|"turn", id: string}' }, { status: 400 });
+		return Response.json({ error: translate(locale, 'Body must be {kind: "job"|"plugin-worker"|"extraction"|"turn", id: string}') }, { status: 400 });
 	}
 	if (!/^[A-Za-z0-9:_-]+$/.test(id)) {
-		return Response.json({ error: "Invalid id" }, { status: 400 });
+		return Response.json({ error: translate(locale, "Invalid id") }, { status: 400 });
 	}
 
 	if (kind === "job") {

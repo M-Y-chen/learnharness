@@ -28,6 +28,7 @@ const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog, 
 const { expandAppWindow } = require("./window-expansion.cjs");
 const { pickAttachmentPath } = require("./attachment-picker.cjs");
 const { attachContextMenu } = require("./context-menu.cjs");
+const { readLocale, createT } = require("./i18n.cjs");
 const { createChatGPT, fileStore } = require("./chatgpt.cjs");
 const { attachChatGPTChild, trustedSender, chatGPTControl } = require("./chatgpt-ipc.cjs");
 const { createSubscriptions, loadSubscriptionSDK } = require("./subscriptions.cjs");
@@ -420,7 +421,7 @@ function createWindow(url, beforeLoad) {
 		openExternalLink(target);
 		return { action: "deny" };
 	});
-	attachContextMenu(win, { Menu });
+	attachContextMenu(win, { Menu, localization: menuLocalization });
 
 	beforeLoad?.(win);
 	void win.loadURL(url);
@@ -431,6 +432,9 @@ function createWindow(url, beforeLoad) {
 	// two applies any given zoom keypress.
 	win.webContents.on("did-finish-load", () => {
 		win.webContents.send("lh:zoom", win.webContents.getZoomFactor());
+		// A page reload is also how a language switch takes effect in the
+		// renderer; rebuild the native menu against the same saved setting.
+		installMenu();
 	});
 	win.webContents.on("before-input-event", (event, input) => {
 		if (input.type !== "keyDown" || !(input.meta || input.control)) return;
@@ -561,6 +565,15 @@ function setupAutoUpdater() {
 		reportUpdateStatus("disabled");
 		return;
 	}
+	// Localized fork: the upstream update feed would replace this Chinese
+	// build with the upstream English release. Keep the updater off unless a
+	// maintainer explicitly opts in (LH_ENABLE_UPDATES=1). Tests keep the
+	// upstream updater logic exercised via NODE_ENV=test.
+	if (process.env.NODE_ENV !== "test" && process.env.LH_ENABLE_UPDATES !== "1") {
+		log("auto-update: localized fork — automatic updates disabled");
+		reportUpdateStatus("disabled");
+		return;
+	}
 	try {
 		autoUpdater = require("electron-updater").autoUpdater;
 	} catch (err) {
@@ -647,54 +660,68 @@ function applyZoom(win, factor) {
 	win.webContents.send("lh:zoom", factor);
 }
 
+/** Resolve the saved UI language for native chrome (menu + context menu). */
+function menuLocalization() {
+	const locale = readLocale(serverDataDir({
+		devUrl: process.env.LH_DEV_URL, env: process.env,
+		packagedDataDir: DATA_DIR(), repoRoot: path.join(__dirname, ".."),
+	}));
+	return { locale, t: createT(locale), localizeRoles: locale === "zh-CN" };
+}
+
 /** macOS needs an application menu with the Edit roles — without one,
  *  Cmd+C/V/A do nothing in the renderer. Everything else stays minimal. */
 function installMenu() {
+	const { locale, t } = menuLocalization();
+	const zh = locale === "zh-CN";
+	// Role items keep Electron's role behavior. Add explicit Chinese labels
+	// only in Chinese mode so the English menu stays exactly upstream's.
+	const role = (name, key, params) => zh ? { role: name, label: t(key, params) } : { role: name };
 	const template = [
 		{
 			label: app.name,
 			submenu: [
-				{ role: "about" },
+				role("about", "About {app}", { app: app.name }),
 				// Manual checks report their result in Settings → General.
-				{ label: "Check for Updates…", click: () => checkForUpdatesFromMenu() },
+				{ label: t("Check for Updates…"), click: () => checkForUpdatesFromMenu() },
 				{ type: "separator" },
-				{ role: "hide" },
-				{ role: "hideOthers" },
+				role("hide", "Hide {app}", { app: app.name }),
+				role("hideOthers", "Hide Others"),
 				{ type: "separator" },
-				{ role: "quit" },
+				role("quit", "Quit {app}", { app: app.name }),
 			],
 		},
-		{ label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+		{ label: t("Edit"), submenu: [role("undo", "Undo"), role("redo", "Redo"), { type: "separator" }, role("cut", "Cut"), role("copy", "Copy"), role("paste", "Paste"), role("selectAll", "Select All")] },
 		{
-			label: "View",
+			label: t("View"),
 			submenu: [
-				{ role: "reload" },
-				{ role: "toggleDevTools" },
+				role("reload", "Reload"),
+				role("toggleDevTools", "Toggle Developer Tools"),
 				{ type: "separator" },
 				// OWNED zoom (see applyZoom): the roles change zoomLevel
 				// silently; these broadcast the factor and re-seat the
 				// traffic lights. The renderer's --lh-zoom depends on
 				// hearing every change.
 				{
-					label: "Actual Size",
+					label: t("Actual Size"),
 					accelerator: "CommandOrControl+0",
 					click: () => applyZoom(BrowserWindow.getAllWindows()[0], 1),
 				},
 				{
-					label: "Zoom In",
+					label: t("Zoom In"),
 					accelerator: "CommandOrControl+Plus",
 					click: () => zoomStep(BrowserWindow.getAllWindows()[0], +1),
 				},
 				{
-					label: "Zoom Out",
+					label: t("Zoom Out"),
 					accelerator: "CommandOrControl+-",
 					click: () => zoomStep(BrowserWindow.getAllWindows()[0], -1),
 				},
 				{ type: "separator" },
-				{ role: "togglefullscreen" },
+				role("togglefullscreen", "Toggle Full Screen"),
 			],
 		},
-		{ role: "windowMenu" },
+		zh ? { role: "windowMenu", label: t("Window") } : { role: "windowMenu" },
 	];
 	Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

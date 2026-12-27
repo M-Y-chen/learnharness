@@ -16,6 +16,18 @@
   <a href="https://discord.gg/5tCHHQEB2e">Discord</a>
 </p>
 
+> **简体中文汉化版（非官方分支）**
+>
+> 本分支基于 [Amos Blomqvist 的 LearnHarness](https://github.com/amosblomqvist/learnharness)（AGPL-3.0），把全部内置界面与 AI 教学输出汉化为简体中文。安装后默认即为简体中文；可在 **设置 → 通用 → 界面语言** 中切换为 English，英文界面与上游保持逐字符一致。
+>
+> - 范围：Web/桌面端全部内置界面、内置核心插件、Electron 原生菜单与对话框、应用自身返回给用户的提示与错误；中文模式下 AI 用简体中文讲解、提问、反馈、生成标题与知识图谱内容。
+> - 不翻译：系统提示词正文（仍为上游英文原文，只在中文模式末尾追加简体中文输出规则）、用户与 AI 生成的内容、模型/服务商名称、第三方社区插件自身内容、代码与公式。
+> - 实现与维护说明见 [安装与开发文档](docs/localization.md)。
+>
+> 本分支与上游项目没有隶属关系；上游的下载、Discord 与 Issue 链接指向原项目。
+>
+> ![简体中文界面与 AI 中文教学](docs/assets/localization/chat-zh.png)
+
 LearnHarness uses AI agents to plan and teach lessons from your current understanding to your goal. It builds a detailed picture of what you understand and how you reason. That picture is updated as you learn.
 
 Instead of just giving you an explanation, it uses your answers and thinking to decide what you need next. Teaching builds understanding one reasoning step at a time. Practice makes it usable. A persistent knowledge graph carries it across sessions.
@@ -51,7 +63,7 @@ Future teaching sessions can read the graph instead of starting from scratch. Pr
 - **Windows (x64):** run the installer. It is currently unsigned; Windows may show an “unknown publisher” or SmartScreen warning.
 - **Linux (x64):** make the AppImage executable and open it, or install the Debian/Ubuntu `.deb`.
 
-Choose your models, then start a session with what you want to understand. You can use provider API keys, supported subscription connections in the desktop app, an installed [Claude Code CLI](docs/claude-code.md), or a [custom OpenAI-compatible endpoint](docs/custom-providers.md), including a local model server. Dictation supports cloud services, a custom transcription server, and on-device Parakeet with an explicitly downloaded speech model.
+Choose your models, then start a session with what you want to understand. You can use provider API keys, supported subscription connections in the desktop app, an installed [Claude Code CLI](docs/claude-code.md), or a [custom OpenAI-compatible endpoint](docs/custom-providers.md), including a local model server. Dictation supports cloud services, a custom transcription server, and on-device Parakeet or [SenseVoice](docs/sensevoice-model.md) with an explicitly downloaded speech model.
 
 For optional web search, add a key under Settings → Providers → Search for Tavily, Brave, Exa, Firecrawl, hosted Ollama, or DeepSeek Search. DeepSeek Search sends queries to DeepSeek and uses your account balance. Adding a DeepSeek model key alone does not activate search.
 
@@ -63,7 +75,7 @@ All three platforms support in-app updates.
 
 - **Your keys and models.** No LearnHarness subscription or markup. Billing depends on your provider, CLI configuration, subscription, or local setup. The live cost meter estimates known API costs, not subscription, CLI, or custom-endpoint charges.
 - **Local storage.** Your chats, graph, settings, and API keys live on your machine. Learning records are plain files you can inspect.
-- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and dictation also contact external services. Local storage does not mean offline processing.
+- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and cloud or custom-endpoint dictation also contact external services (on-device speech models run on the server machine after an explicit download). Local storage does not mean offline processing.
 - **Inspectable behavior.** System prompts are visible and editable. The app is open source under the AGPL-3.0 license.
 
 ## Development and support

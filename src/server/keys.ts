@@ -60,6 +60,8 @@ import { CLAUDE_CODE_PROVIDER } from "../agent/claude-code/constants.ts";
 import { antigravityAvailable } from "./antigravity-config.ts";
 import { ANTIGRAVITY_PROVIDER } from "../agent/antigravity/constants.ts";
 import { CUSTOM_AUTH_BINDING } from "../core/custom-provider-auth.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
 
 // Shared HMR-stable provenance lets external CLIs exclude file-only injections
 // without importing this store-backed module into the agent layer.
@@ -216,9 +218,9 @@ export function providerKeyPresent(provider: string): boolean {
  * var that the REAL env owns is not reflected (env wins — the status row
  * reports shadowedByEnv so the page can explain it).
  */
-export function saveKey(id: string, value: string): { ok: true; status: AuthKeyStatus } | { ok: false; error: string } {
-	if (id === CUSTOM_PROVIDER.envVar || id === CUSTOM_AUTH_BINDING) return { ok: false, error: "Use the custom endpoint editor" };
-	const shape = isProviderEnvVar(id) ? genericProviderKeyGuard(id, value) : validateKeyShape(id, value);
+export function saveKey(id: string, value: string, locale: Locale = "en"): { ok: true; status: AuthKeyStatus } | { ok: false; error: string } {
+	if (id === CUSTOM_PROVIDER.envVar || id === CUSTOM_AUTH_BINDING) return { ok: false, error: translate(locale, "Use the custom endpoint editor") };
+	const shape = isProviderEnvVar(id) ? genericProviderKeyGuard(id, value, locale) : validateKeyShape(id, value, locale);
 	if (!shape.ok) return { ok: false, error: shape.error };
 	const trimmed = value.trim();
 	authStore.setAuthVar(id, trimmed);
@@ -236,8 +238,8 @@ export function saveKey(id: string, value: string): { ok: true; status: AuthKeyS
  * only when the env copy was OURS (fill-gap) — a real env var stays (env
  * wins) and the status shows the key still present from env.
  */
-export function deleteKey(id: string): AuthKeyStatus {
-	if (id === CUSTOM_PROVIDER.envVar || id === CUSTOM_AUTH_BINDING) throw new Error("Use the custom endpoint editor");
+export function deleteKey(id: string, locale: Locale = "en"): AuthKeyStatus {
+	if (id === CUSTOM_PROVIDER.envVar || id === CUSTOM_AUTH_BINDING) throw new Error(translate(locale, "Use the custom endpoint editor"));
 	authStore.deleteAuthVar(id);
 	const record = boot();
 	if (record.fillGap.has(id) && !record.realEnv.has(id)) {

@@ -2,6 +2,7 @@ import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { captureBackground } from "./capture.ts";
 import { mountReference } from "./reference.ts";
 import type { Draft } from "./state.ts";
+import { translator } from "./i18n.ts";
 
 // Read the selected app palette, not the operating system's color preference.
 const colors = ["--background", "--foreground", "--muted-foreground", "--border", "--lh-ink-strong", "--lh-ink-italic",
@@ -29,7 +30,7 @@ export async function recolorReference(draft: Draft, ctx: PluginFrontendContext,
     reference.style.width = `${draft.wrap ?? draft.width}px`; root.append(reference);
     mounted = mountReference(reference, ctx, draft.reference, signal);
     const captured = await captureBackground(reference, mounted.slots, draft.width, draft.height, backgroundColor, signal,
-      { width: draft.width, height: draft.height, pixelRatio: draft.pixelRatio });
+      { width: draft.width, height: draft.height, pixelRatio: draft.pixelRatio }, translator(ctx));
     return { background: captured.background, backgroundColor: captured.backgroundColor };
   } finally { mounted?.dispose(); root.remove(); }
 }

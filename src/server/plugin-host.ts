@@ -29,6 +29,8 @@ import type { PluginUpdateSettings } from "../core/plugin-update-settings.ts";
 import { CatalogRollbackError, catalogTreeDigest, publishCatalogFiles, publishCatalogInstall, recoverCatalogPublications, removeCatalogFiles, retireCatalogRecovery, type CatalogRecovery } from "./community-plugin-files.ts";
 import { verifyCommunityPluginPackage } from "./community-plugin-package.ts";
 import { catalogUpdateId, createCommunityUpdateStore, verifyCommunityUpdate, type StagedCommunityUpdate } from "./community-plugin-updates.ts";
+import { currentUiLocale } from "./locale.ts";
+import { translateKnown } from "../../lib/i18n/translate.ts";
 
 /** Expected host/transport failure. Exceptions thrown by plugin handlers stay ordinary 500 errors. */
 export class PluginHostError extends Error {
@@ -423,6 +425,11 @@ export function createPluginHost(deps: PluginHostDependencies) {
 				cleanup(() => services.workers.dispose());
 				const ctx: PluginBackendContext = {
 					manifest, directory: pkg.directory, dataDirectory, signal: activation.controller.signal, cleanup, ...services,
+					// Localized-fork additions: read live so a language switch never
+					// leaves a long-lived backend activation on the old language.
+					get locale() { return currentUiLocale(); },
+					// Dynamic-but-known copy: same behavior as translate() for plugin keys.
+					t: (key, params) => translateKnown(currentUiLocale(), key, params),
 					storage: createPluginStorage({
 						resolveRoot: () => safePluginDataDirectory(directory, manifest.id, coreData),
 						authFile: deps.authFile ?? AUTH_FILE,

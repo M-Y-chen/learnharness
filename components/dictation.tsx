@@ -9,6 +9,8 @@ import { useDictationLanguage } from "@/components/dictation-preference";
 import { publishRecording, setDictationActive } from "@/components/dictation-state";
 import { dispatchFocusedPluginShortcut } from "@/components/plugin-input-focus";
 import { DICTATION_KEYLESS, DictationSetupError, DictationTransportError, startDictationSession, warmDeepgram, type DictationSession } from "@/components/dictation-engines";
+import { useLocale, useT } from "@/lib/i18n/react.tsx";
+import { translateKnown } from "@/lib/i18n/translate.ts";
 export { isDictationActive } from "@/components/dictation-state";
 export { DICTATION_KEYLESS, WARM_TOKEN_TTL_MS, createWarmMinter, type WarmMinter } from "@/components/dictation-engines";
 
@@ -134,6 +136,8 @@ export function useDictation({ append, destination = "primary", disabled = false
 	destination?: "primary" | "explicit";
 	disabled?: boolean;
 }): Dictation {
+	const t = useT();
+	const locale = useLocale();
 	const primary = destination === "primary";
 	const owner = useRef(Symbol("dictation")).current;
 	const { confirmRecordingConfig, selectedEngine } = useDictationLanguage();
@@ -204,7 +208,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 			appendFailureRef.current = deliveryFailure && failed ? failed : null;
 			if (failed) {
 				if (failed.error instanceof DictationSetupError) setSetupRow("dictation");
-				setError(failed.error instanceof Error ? failed.error.message : "Dictation failed");
+				setError(failed.error instanceof Error ? translateKnown(locale, failed.error.message) : t("Dictation failed"));
 			}
 			if (recordingOwner === owner) {
 				recordingOwner = null; recordingTarget = null; setDictationActive(false);
@@ -220,7 +224,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 			setPhase("stopping");
 			void Promise.resolve(appended).then(() => complete(failure), (error: unknown) => { deliveryFailure = true; complete({ error }); });
 		} else complete(failure);
-	}, [owner, setPhase, stopMic]);
+	}, [owner, setPhase, stopMic, t, locale]);
 
 	const stop = useCallback(() => {
 		if (phaseRef.current !== "recording" && phaseRef.current !== "connecting") return;
@@ -257,7 +261,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 
 	const start = useCallback(async (destination?: DictationDestination) => {
 		if (disabledRef.current || phaseRef.current !== "idle") return;
-		if (recordingOwner !== null && recordingOwner !== owner) { setError(DICTATION_ACTIVE_ELSEWHERE); return; }
+		if (recordingOwner !== null && recordingOwner !== owner) { setError(t("Dictation is active elsewhere")); return; }
 		const target = destination ?? { id: "main", append: primary ? questionTarget ?? appendRef.current : (text: string) => appendRef.current(text) };
 		destinationRef.current = target; setDestinationId(target.id);
 		recordingOwner = owner; recordingTarget = target.append; setDictationActive(true);
@@ -269,11 +273,11 @@ export function useDictation({ append, destination = "primary", disabled = false
 		try {
 			const config = await confirmRecordingConfig();
 			if (gen !== genRef.current) return;
-			if (!config) throw new DictationSetupError("Choose a dictation engine in Settings.", "dictation");
+			if (!config) throw new DictationSetupError(t("Choose a dictation engine in Settings."), "dictation");
 			const session = await startDictationSession(config, {
 				ready: () => { if (gen === genRef.current && phaseRef.current === "connecting") setPhase("recording"); },
 				limit: () => { if (gen === genRef.current) stop(); },
-			}, controller.signal);
+			}, controller.signal, t);
 			if (gen !== genRef.current) { session.cancel(); return; }
 			sessionRef.current = session;
 			void session.result.then(text => {
@@ -310,10 +314,10 @@ export function useDictation({ append, destination = "primary", disabled = false
 				return;
 			}
 			const message = error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError")
-				? "Microphone permission denied" : error instanceof Error ? error.message : "Dictation unavailable";
+				? t("Microphone permission denied") : error instanceof Error ? translateKnown(locale, error.message) : t("Dictation unavailable");
 			cleanup("", { error: new Error(message) });
 		}
-	}, [confirmRecordingConfig, cleanup, owner, primary, setPhase, stop]);
+	}, [confirmRecordingConfig, cleanup, owner, primary, setPhase, stop, t, locale]);
 
 	const cancel = useCallback(() => { if (phaseRef.current !== "idle") cleanup(); }, [cleanup]);
 	const finishCurrent = useCallback((): Promise<void> => new Promise((resolve, reject) => {
@@ -354,9 +358,10 @@ export function useDictation({ append, destination = "primary", disabled = false
 
 /** The meter is the only live recording feedback. */
 export function DictationBar({ dictation, disabled = false }: { dictation: Dictation; disabled?: boolean }) {
+	const t = useT();
 	const { phase, error, levelRef, toggle, active, clearError, blocked, setupRow, controlRef } = dictation;
 	const { open: openSettings } = useSettingsDialog();
-	const row = setupRow ?? (error === DICTATION_KEYLESS ? "dictation" : null);
+	const row = setupRow ?? (error === DICTATION_KEYLESS || error === t("Dictation needs a Deepgram key") ? "dictation" : null);
 	const [levels, setLevels] = useState<number[]>(() => new Array(METER_CELLS).fill(0));
 	const [cellCount, setCellCount] = useState(METER_CELLS);
 	const meterRef = useRef<HTMLDivElement | null>(null);
@@ -376,29 +381,29 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 		return () => ro.disconnect();
 	}, [active]);
 	if (!active) {
-		return <Hint label={error ?? "Dictate"} action={error ? undefined : "toggle-dictation"} side="top">
+		return <Hint label={error ?? t("Dictate")} action={error ? undefined : "toggle-dictation"} side="top">
 			<button type="button" onClick={() => {
 				if (row) { clearError(); openSettings("keys", row); } else toggle();
-			}} disabled={disabled || blocked} aria-label={error ? `Dictation failed: ${error}` : "Dictate"}
+			}} disabled={disabled || blocked} aria-label={error ? t("Dictation failed: {error}", { error }) : t("Dictate")}
 				data-testid="dictation-toggle" data-dictation-error={error ? "" : undefined}
 				className="flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 text-xs text-muted-foreground/70 shadow-lg backdrop-blur transition-colors hover:border-border hover:text-muted-foreground">
 				<MicIcon aria-hidden className="size-3.5 shrink-0" />
 				<span className="lh-dictate-label max-w-full truncate">
-					<span className={error ? "lh-dictate-error" : undefined}>{error ?? "Dictate"}</span>
-					{error && <span className="lh-dictate-retry hidden">Dictate</span>}
+					<span className={error ? "lh-dictate-error" : undefined}>{error ?? t("Dictate")}</span>
+					{error && <span className="lh-dictate-retry hidden">{t("Dictate")}</span>}
 				</span>
 			</button>
 		</Hint>;
 	}
 	return <div className="flex w-full min-w-0 items-center gap-2" data-testid="dictation-bar">
-		<Hint label="Stop dictation (Esc)" side="top">
-			<button ref={controlRef} type="button" onClick={toggle} disabled={phase === "stopping"} aria-label="Stop dictation" data-testid="dictation-toggle"
+		<Hint label={t("Stop dictation (Esc)")} side="top">
+			<button ref={controlRef} type="button" onClick={toggle} disabled={phase === "stopping"} aria-label={t("Stop dictation")} data-testid="dictation-toggle"
 				className="lh-dictation-stop flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20">
 				{phase === "stopping" ? <Loader2Icon aria-hidden className="size-3.5 animate-spin" /> : <>
 					<MicIcon aria-hidden className="lh-dictation-stop-mic size-3.5" />
 					<SquareIcon aria-hidden className="lh-dictation-stop-square hidden size-3.5" fill="currentColor" />
 				</>}
-				<span className="lh-dictation-stop-label">Stop</span>
+				<span className="lh-dictation-stop-label">{t("Stop")}</span>
 			</button>
 		</Hint>
 		<span className="lh-dictation-recording-dot size-1.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />

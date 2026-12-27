@@ -16,13 +16,13 @@ import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill 
 import { StatsBar } from "@/components/stats-bar";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
-import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { ChatKind, ChatSettings, GraphSnapshot, PluginSessionKindId, PluginSessionShape } from "@/src/core";
 import { isPluginSessionKindId } from "@/src/core";
 import { graphPicksFor, sessionKindOf } from "@/components/session-kind-catalog";
 import { useKindCatalog } from "@/components/session-kind-icon";
+import { useT } from "@/lib/i18n/react.tsx";
 
 /** The draft's pick set (owner round 10): the SAME shape the home pick
  *  bar lifts — resolved nodes as the learner SAW them at pick time. */
@@ -129,6 +129,7 @@ export function DraftShell({
 	 *  Passed as a node so the pick state stays in NewSession. */
 	overlay?: ReactNode;
 }) {
+	const t = useT();
 	const controller = useOptionalInteractionLayers();
 	const pathname = usePathname();
 	const bodyRef = useRef<HTMLDivElement>(null);
@@ -146,7 +147,7 @@ export function DraftShell({
 		[]);
 	useFieldCycle(cycleComposer);
 	const dictation = useDictation({
-		append: (t) => onChange(joinDictation(text, t)),
+		append: (chunk) => onChange(joinDictation(text, chunk)),
 	});
 	// A LIVE dictation keeps the composer sendable ("nothing gets lost"
 	// round, owner 2026-10-01): the spoken text is deferred in the run's
@@ -200,13 +201,13 @@ export function DraftShell({
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
 								<ConversationEmptyState
-									title={pluginKind ? (pluginKind.available && pluginKind.label ? `New ${pluginKind.label} session` : "New session") : mode === "practice" ? "New practice session" : "New session"}
+									title={pluginKind ? (pluginKind.available && pluginKind.label ? t("New {label} session", { label: pluginKind.label }) : t("New session")) : mode === "practice" ? t("New practice session") : t("New session")}
 									description={
 										mode === "free" ? undefined
-											: mode === "teach" ? "The teacher will open by probing what you already know."
+											: mode === "teach" ? t("The teacher will open by probing what you already know.")
 											: graphPicks
-												? "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
-												: "Describe what you want to practice, or bring your own problem."
+												? t("Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem.")
+												: t("Describe what you want to practice, or bring your own problem.")
 									}
 								/>
 							</ConversationContent>
@@ -220,10 +221,10 @@ export function DraftShell({
 									)}
 									setup={setupCta}
 								/>
-								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{t("Couldn’t open the session. Your message is still here. Try sending again.")}</p>}
 								{pluginKind && !pluginKind.available ? (
 									<p role="status" data-testid="session-kind-unavailable" className="pointer-events-auto rounded-sm border border-border bg-card px-4 py-3 font-ui text-sm text-muted-foreground">
-										This kind of session needs the &ldquo;{pluginKind.pluginName}&rdquo; plugin, which is disabled or not installed.
+										{t("This kind of session needs the “{name}” plugin, which is disabled or not installed.", { name: pluginKind.pluginName })}
 									</p>
 								) : (
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
@@ -242,7 +243,7 @@ export function DraftShell({
 										// input (owner refinement round, 2026-09-24) — no lesson has
 										// started yet, so the composer must not read like one is in
 										// flight.
-										placeholder={mode === "free" ? "Ask anything…" : mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
+										placeholder={mode === "free" ? t("Ask anything…") : mode === "practice" ? t("What do you want to practice?") : t("What do you want to learn?")}
 									/>
 								</div>
 								)}
@@ -280,6 +281,7 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 	/** Plugin kinds: the server's first-paint resolution (page.tsx). */
 	initialKind?: DraftKind;
 }) {
+	const t = useT();
 	const router = useRouter();
 	const kindCatalog = useKindCatalog();
 	const pluginKindId = isPluginSessionKindId(mode) ? mode as PluginSessionKindId : null;
@@ -437,7 +439,7 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 								onClick={() => setSetupOpen(true)}
 								className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 							>
-								Set up your models
+								{t("Set up your models")}
 							</button>
 						)
 					)

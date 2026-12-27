@@ -6,6 +6,8 @@ import { communityReadmeImageMime } from "./community-readme-image.ts";
 import { communityReadmeReferences } from "./community-readme-references.ts";
 import { catalogUpdateId } from "./community-plugin-updates.ts";
 import type { PluginUpdateSettings } from "../core/plugin-update-settings.ts";
+import { translate, translateKnown } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 type Host = ReturnType<typeof import("./plugin-host.ts").createPluginHost>;
 const noStore = { "Cache-Control": "no-store" };
@@ -48,17 +50,17 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		try {
 			const bytes = await boundedBytes(fetcher, COMMUNITY_FEED_URL, COMMUNITY_FEED_LIMIT, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
 			return parseCommunityFeed(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), deps.coreIds);
-		} catch { throw new PluginHostError(503, "The community plugin catalog is unavailable. Try again later."); }
+		} catch { throw new PluginHostError(503, translate(currentUiLocale(), "The community plugin catalog is unavailable. Try again later.")); }
 	}
 	const releaseFor = (listing: CommunityListing) => compatibleCommunityRelease(listing, deps.appVersion, PLUGIN_API_VERSION);
 	async function selectedDocumentation(id: string, request: Request) {
 		const sha256 = new URL(request.url).searchParams.get("sha256");
-		if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || !sha256 || !SHA256_PATTERN.test(sha256)) throw new PluginHostError(400, "Invalid README request");
+		if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || !sha256 || !SHA256_PATTERN.test(sha256)) throw new PluginHostError(400, translate(currentUiLocale(), "Invalid README request"));
 		const host = await deps.getHost();
-		if (!host.communityEnabled()) throw new PluginHostError(409, "Community plugins are off.");
+		if (!host.communityEnabled()) throw new PluginHostError(409, translate(currentUiLocale(), "Community plugins are off."));
 		const listing = (await feed(request.signal)).plugins.find(plugin => plugin.id === id);
 		const release = listing ? releaseFor(listing) : null;
-		if (!listing || !release || release.sha256 !== sha256) throw new PluginHostError(409, "This release is no longer available. Refresh Browse.");
+		if (!listing || !release || release.sha256 !== sha256) throw new PluginHostError(409, translate(currentUiLocale(), "This release is no longer available. Refresh Browse."));
 		return { listing, release };
 	}
 	// A small immutable-commit cache avoids parsing/fetching the README again
@@ -82,7 +84,7 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		try {
 			signal.throwIfAborted();
 			return await boundedBytes(fetcher, communityReleaseAsset(listing, release), COMMUNITY_ZIP_LIMIT, AbortSignal.any([signal, AbortSignal.timeout(45_000)]), true);
-		} catch { throw new PluginHostError(503, "Could not download the GitHub release ZIP. No plugin files changed."); }
+		} catch { throw new PluginHostError(503, translate(currentUiLocale(), "Could not download the GitHub release ZIP. No plugin files changed.")); }
 	}
 	async function build(listing: CommunityListing, release: CommunityRelease, signal: AbortSignal) {
 		const zip = await download(listing, release, signal);
@@ -90,8 +92,8 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 			return verifyCommunityPluginPackage(zip, { expectedId: listing.id, expectedVersion: release.version, expectedApiVersion: release.apiVersion,
 				expectedMinAppVersion: release.minAppVersion, expectedSha256: release.sha256, appVersion: deps.appVersion }).files;
 		} catch (error) {
-			if (error instanceof CommunityPackageChecksumError) throw new PluginHostError(409, `${error.message}. No plugin files changed.`);
-			throw new PluginHostError(409, `Cannot install this package: ${error instanceof Error ? error.message : "invalid ZIP"}. No plugin files changed.`);
+			if (error instanceof CommunityPackageChecksumError) throw new PluginHostError(409, translate(currentUiLocale(), "{error}. No plugin files changed.", { error: translateKnown(currentUiLocale(), error.message) }));
+			throw new PluginHostError(409, translate(currentUiLocale(), "Cannot install this package: {error}. No plugin files changed.", { error: error instanceof Error ? translateKnown(currentUiLocale(), error.message) : translate(currentUiLocale(), "invalid ZIP") }));
 		}
 	}
 	const json = (body: unknown, status = 200) => Response.json(body, { status, headers: noStore });
@@ -103,7 +105,7 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 				const expected = error as PluginHostError;
 				return json({ error: expected.message }, expected.status);
 			}
-			return json({ error: "Community plugin request failed." }, 500);
+			return json({ error: translate(currentUiLocale(), "Community plugin request failed.") }, 500);
 		}
 	};
 	return {
@@ -111,21 +113,21 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		downloadUpdate: download,
 		setAutomaticUpdates: (id: string, request: Request) => handle(async () => {
 			let selection: unknown;
-			try { selection = await request.json(); } catch { throw new PluginHostError(400, "Invalid automatic update preference"); }
+			try { selection = await request.json(); } catch { throw new PluginHostError(400, translate(currentUiLocale(), "Invalid automatic update preference")); }
 			const enabled = selection && typeof selection === "object" ? Reflect.get(selection, "automaticUpdates") : undefined;
-			if (!catalogUpdateId(id) || typeof enabled !== "boolean") throw new PluginHostError(400, "Invalid automatic update preference");
+			if (!catalogUpdateId(id) || typeof enabled !== "boolean") throw new PluginHostError(400, translate(currentUiLocale(), "Invalid automatic update preference"));
 			await (await deps.getHost()).setAutomaticUpdates(id, enabled);
 			return json({ automaticUpdates: enabled });
 		}),
 		updateSettings: (id: string, request: Request) => handle(async () => {
-			if (!PLUGIN_ID_PATTERN.test(id)) throw new PluginHostError(400, "Invalid plugin ID");
+			if (!PLUGIN_ID_PATTERN.test(id)) throw new PluginHostError(400, translate(currentUiLocale(), "Invalid plugin ID"));
 			const host = await deps.getHost();
 			const initial = host.catalogUpdateSettings(id);
 			if (initial.source !== "catalog" || initial.checking || initial.staging) return json(initial);
 			const signal = AbortSignal.any([request.signal, host.updateGeneration()]);
 			let catalog;
 			try { catalog = await feed(signal); } catch { /* Status may still show the locally staged update. */ }
-			if (signal.aborted) throw new PluginHostError(409, "The plugin update check was cancelled.");
+			if (signal.aborted) throw new PluginHostError(409, translate(currentUiLocale(), "The plugin update check was cancelled."));
 			const view: PluginUpdateSettings = host.catalogUpdateSettings(id);
 			if (view.source !== "catalog" || view.checking || view.staging) return json(view);
 			const listing = catalog?.plugins.find(plugin => plugin.id === id && plugin.repository === view.repository);
@@ -138,15 +140,15 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		}),
 		stageUpdate: (id: string, request: Request) => handle(async () => {
 			let selection: unknown;
-			try { selection = await request.json(); } catch { throw new PluginHostError(400, "Invalid update request"); }
+			try { selection = await request.json(); } catch { throw new PluginHostError(400, translate(currentUiLocale(), "Invalid update request")); }
 			const sha256 = selection && typeof selection === "object" ? Reflect.get(selection, "sha256") : undefined;
-			if (!catalogUpdateId(id) || typeof sha256 !== "string" || !SHA256_PATTERN.test(sha256)) throw new PluginHostError(400, "Invalid update request");
+			if (!catalogUpdateId(id) || typeof sha256 !== "string" || !SHA256_PATTERN.test(sha256)) throw new PluginHostError(400, translate(currentUiLocale(), "Invalid update request"));
 			const host = await deps.getHost();
 			await host.stageCatalogUpdate(id, sha256, request.signal, async (installed, signal) => {
 				const { plugins } = await feed(signal);
 				const listing = plugins.find(plugin => plugin.id === id && plugin.repository === installed.repository);
 				const release = listing && releaseFor(listing);
-				if (!listing || !release || release.sha256 !== sha256 || compareCommunityVersions(release.version, installed.version) <= 0) throw new PluginHostError(409, "This exact update is no longer available. Check the plugin’s settings again.");
+				if (!listing || !release || release.sha256 !== sha256 || compareCommunityVersions(release.version, installed.version) <= 0) throw new PluginHostError(409, translate(currentUiLocale(), "This exact update is no longer available. Check the plugin’s settings again."));
 				const zip = await download(listing, release, signal);
 				return { listing, release, zip };
 			});
@@ -154,7 +156,7 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		}),
 		list: (request: Request) => handle(async () => {
 			const host = await deps.getHost();
-			if (!host.communityEnabled()) throw new PluginHostError(409, "Turn on community plugins before browsing.");
+			if (!host.communityEnabled()) throw new PluginHostError(409, translate(currentUiLocale(), "Turn on community plugins before browsing."));
 			const { plugins } = await feed(request.signal);
 			const offers: CommunityOffer[] = plugins.map(listing => {
 				const release = releaseFor(listing);
@@ -172,15 +174,15 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 				const snapshot = parseCommunityReadme(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
 				if (snapshot.repository !== listing.repository) throw new Error("README source does not match catalog");
 				return json(snapshot);
-			} catch { throw new PluginHostError(503, "The plugin README is unavailable. Try again later."); }
+			} catch { throw new PluginHostError(503, translate(currentUiLocale(), "The plugin README is unavailable. Try again later.")); }
 		}),
 		readmeImage: (id: string, request: Request) => handle(async () => {
 			const params = new URL(request.url).searchParams;
 			const path = params.get("path");
-			if (!isCommunityReadmeImagePath(path)) throw new PluginHostError(400, "Invalid README image path");
+			if (!isCommunityReadmeImagePath(path)) throw new PluginHostError(400, translate(currentUiLocale(), "Invalid README image path"));
 			const { listing, release } = await selectedDocumentation(id, request);
-			if (!release.readme) throw new PluginHostError(404, "No pinned README images available.");
-			if (params.get("repository") !== listing.repository || params.get("commit") !== release.readme.commit || params.get("readmePath") !== release.readme.path) throw new PluginHostError(409, "This README has changed. Refresh Browse.");
+			if (!release.readme) throw new PluginHostError(404, translate(currentUiLocale(), "No pinned README images available."));
+			if (params.get("repository") !== listing.repository || params.get("commit") !== release.readme.commit || params.get("readmePath") !== release.readme.path) throw new PluginHostError(409, translate(currentUiLocale(), "This README has changed. Refresh Browse."));
 			try {
 				const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
 				const images = imageSets.get(documentationKey(listing, release)) ?? (await pinnedDocumentation(listing, release, signal)).images;
@@ -189,33 +191,33 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 				const mime = communityReadmeImageMime(path, bytes);
 				if (!mime) throw new Error("Invalid or oversized raster image");
 				return new Response(new Uint8Array(bytes), { headers: { ...noStore, "Content-Type": mime, "X-Content-Type-Options": "nosniff" } });
-			} catch { throw new PluginHostError(404, "The plugin README image is unavailable."); }
+			} catch { throw new PluginHostError(404, translate(currentUiLocale(), "The plugin README image is unavailable.")); }
 		}),
 		install: (id: string, request: Request) => handle(async () => {
 			let selection: unknown;
-			try { selection = await request.json(); } catch { throw new PluginHostError(400, "Invalid install request"); }
+			try { selection = await request.json(); } catch { throw new PluginHostError(400, translate(currentUiLocale(), "Invalid install request")); }
 			const sha256 = selection && typeof selection === "object" ? Reflect.get(selection, "sha256") : undefined;
 			const action = selection && typeof selection === "object" ? Reflect.get(selection, "action") : undefined;
-			if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || typeof sha256 !== "string" || !SHA256_PATTERN.test(sha256) || (action !== "Install" && action !== "Update")) throw new PluginHostError(400, "Invalid install request");
+			if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || typeof sha256 !== "string" || !SHA256_PATTERN.test(sha256) || (action !== "Install" && action !== "Update")) throw new PluginHostError(400, translate(currentUiLocale(), "Invalid install request"));
 			const host = await deps.getHost();
-			if (!host.communityEnabled()) throw new PluginHostError(409, "Community plugins are off.");
+			if (!host.communityEnabled()) throw new PluginHostError(409, translate(currentUiLocale(), "Community plugins are off."));
 			const recoveryFailure = host.catalogRecoveryIssue(id);
-			if (recoveryFailure) throw new PluginHostError(409, recoveryFailure);
+			if (recoveryFailure) throw new PluginHostError(409, translateKnown(currentUiLocale(), recoveryFailure));
 			const listing = (await feed(request.signal)).plugins.find(plugin => plugin.id === id);
 			const release = listing ? releaseFor(listing) : null;
-			if (!listing || !release || release.sha256 !== sha256) throw new PluginHostError(409, "This release is no longer available. Refresh Browse and choose again.");
-			if (host.catalogAction(listing, release) !== action) throw new PluginHostError(409, "This plugin cannot be installed or updated in its current state. Refresh Browse.");
+			if (!listing || !release || release.sha256 !== sha256) throw new PluginHostError(409, translate(currentUiLocale(), "This release is no longer available. Refresh Browse and choose again."));
+			if (host.catalogAction(listing, release) !== action) throw new PluginHostError(409, translate(currentUiLocale(), "This plugin cannot be installed or updated in its current state. Refresh Browse."));
 			const files = await build(listing, release, request.signal);
-			if (request.signal.aborted) throw new PluginHostError(409, "Installation was cancelled.");
+			if (request.signal.aborted) throw new PluginHostError(409, translate(currentUiLocale(), "Installation was cancelled."));
 			const restartRequired = await host.installFromCatalog(listing, release, action, files, request.signal);
 			return json({ restartRequired });
 		}),
 		uninstall: (id: string, request: Request) => handle(async () => {
 			let selection: unknown;
-			try { selection = await request.json(); } catch { throw new PluginHostError(400, "Invalid uninstall request"); }
+			try { selection = await request.json(); } catch { throw new PluginHostError(400, translate(currentUiLocale(), "Invalid uninstall request")); }
 			const revision = selection && typeof selection === "object" ? Reflect.get(selection, "revision") : undefined;
 			const repository = selection && typeof selection === "object" ? Reflect.get(selection, "repository") : undefined;
-			if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || typeof revision !== "string" || !SHA256_PATTERN.test(revision) || typeof repository !== "string" || !REPOSITORY_PATTERN.test(repository)) throw new PluginHostError(400, "Invalid uninstall request");
+			if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || typeof revision !== "string" || !SHA256_PATTERN.test(revision) || typeof repository !== "string" || !REPOSITORY_PATTERN.test(repository)) throw new PluginHostError(400, translate(currentUiLocale(), "Invalid uninstall request"));
 			// Removal is a local operation. It never depends on a remote listing
 			// still existing, and can only touch the selected attested build.
 			await (await deps.getHost()).uninstallFromCatalog(id, repository, revision, request.signal);

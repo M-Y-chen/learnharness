@@ -3,11 +3,13 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { DEFAULT_SETTINGS, FAMILIES, INSTRUCTIONS, parseChange, parseSettings, type Settings } from "./contract.ts";
+import { translator } from "./i18n.ts";
 
 export function activate(ctx: PluginBackendContext): () => void {
+  const t = translator(ctx);
   const file = path.join(ctx.dataDirectory, "settings.json");
   let settings: Settings;
-  try { settings = parseSettings(JSON.parse(fs.readFileSync(file, "utf8"))); }
+  try { settings = parseSettings(JSON.parse(fs.readFileSync(file, "utf8")), t); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     settings = { ...DEFAULT_SETTINGS };
@@ -19,11 +21,11 @@ export function activate(ctx: PluginBackendContext): () => void {
       instructionDisposers.push(ctx.registerInstructions({ agents: ["prober", "teacher", "practice"], text: INSTRUCTIONS[family] }));
     }
   };
-  const assertActive = () => { if (ctx.signal.aborted) throw new Error("Rich code blocks is disabled."); };
+  const assertActive = () => { if (ctx.signal.aborted) throw new Error(t("Rich code blocks is disabled.")); };
   updateInstructions();
   const unregisterGet = ctx.handle("get-settings", () => { assertActive(); return { ...settings }; });
   const nextRevision = () => {
-    if (settings.revision === Number.MAX_SAFE_INTEGER) throw new Error("Settings revision limit reached.");
+    if (settings.revision === Number.MAX_SAFE_INTEGER) throw new Error(t("Settings revision limit reached."));
     return settings.revision + 1;
   };
   const commit = (next: Settings, instructionsChanged = false) => {
@@ -40,7 +42,7 @@ export function activate(ctx: PluginBackendContext): () => void {
   };
   const unregisterSave = ctx.handle("set-family", input => {
     assertActive();
-    const { family, enabled } = parseChange(input);
+    const { family, enabled } = parseChange(input, t);
     if (settings[family] === enabled) return { ...settings };
     return commit({ ...settings, revision: nextRevision(), [family]: enabled }, true);
   });

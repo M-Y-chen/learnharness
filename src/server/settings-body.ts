@@ -14,6 +14,8 @@
 import path from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { isHexColor, type ChatSettings } from "../core";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides, type ColorOverrideKey } from "../core/themes.ts";
 import type {
 	AgentSettings,
@@ -43,9 +45,9 @@ export type SettingsBodyResult<T> =
 	| { ok: true; settings: T }
 	| { ok: false; error: string };
 
-export function parseSettingsBody(body: unknown): SettingsBodyResult<ChatSettings> {
+export function parseSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<ChatSettings> {
 	if (!body || typeof body !== "object" || Array.isArray(body)) {
-		return { ok: false, error: "Invalid JSON body" };
+		return { ok: false, error: translate(locale, "Invalid JSON body") };
 	}
 	const raw = body as {
 		model?: { provider?: unknown; id?: unknown };
@@ -59,13 +61,13 @@ export function parseSettingsBody(body: unknown): SettingsBodyResult<ChatSetting
 			typeof raw.model.provider !== "string" ||
 			typeof raw.model.id !== "string"
 		) {
-			return { ok: false, error: "model must be {provider, id}" };
+			return { ok: false, error: translate(locale, "model must be {provider, id}") };
 		}
 		settings.model = { provider: raw.model.provider, id: raw.model.id };
 	}
 	if (raw.thinkingLevel !== undefined) {
 		if (typeof raw.thinkingLevel !== "string") {
-			return { ok: false, error: "thinkingLevel must be a string" };
+			return { ok: false, error: translate(locale, "thinkingLevel must be a string") };
 		}
 		settings.thinkingLevel = raw.thinkingLevel as ThinkingLevel;
 	}
@@ -87,39 +89,45 @@ function asRecord(body: unknown): Record<string, unknown> | null {
 	return body as Record<string, unknown>;
 }
 
-/** general: { autoUpdate?: boolean } */
-export function parseGeneralSettingsBody(body: unknown): SettingsBodyResult<GeneralSettings> {
+/** general: { autoUpdate?: boolean, language?: "en" | "zh-CN" } */
+export function parseGeneralSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<GeneralSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	const settings: GeneralSettings = {};
 	if (raw.autoUpdate !== undefined) {
 		if (typeof raw.autoUpdate !== "boolean") {
-			return { ok: false, error: "autoUpdate must be a boolean" };
+			return { ok: false, error: translate(locale, "autoUpdate must be a boolean") };
 		}
 		settings.autoUpdate = raw.autoUpdate;
+	}
+	if (raw.language !== undefined) {
+		if (raw.language !== "en" && raw.language !== "zh-CN") {
+			return { ok: false, error: translate(locale, "language must be \"zh-CN\" or \"en\"") };
+		}
+		settings.language = raw.language;
 	}
 	return { ok: true, settings };
 }
 
 /** claudeCode: explicit app-wide opt-in. Empty section resets to off. */
-export function parseClaudeCodeSettingsBody(body: unknown): SettingsBodyResult<{ enabled?: boolean }> {
+export function parseClaudeCodeSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<{ enabled?: boolean }> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	if (raw.enabled === undefined) return { ok: true, settings: {} };
-	if (typeof raw.enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
+	if (typeof raw.enabled !== "boolean") return { ok: false, error: translate(locale, "enabled must be a boolean") };
 	return { ok: true, settings: { enabled: raw.enabled } };
 }
 
 /** antigravity: explicit app-wide opt-in. Empty section resets to off. */
-export function parseAntigravitySettingsBody(body: unknown): SettingsBodyResult<{ enabled?: boolean }> {
-	return parseClaudeCodeSettingsBody(body);
+export function parseAntigravitySettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<{ enabled?: boolean }> {
+	return parseClaudeCodeSettingsBody(body, locale);
 }
 
 /** agent.models: only the six known background roles; each override's
  *  fields mirror ChatSettings (model pair + independent thinkingLevel). */
-function parseRoleOverride(value: unknown, role: string): { ok: true; override: RoleModelOverride } | { ok: false; error: string } {
+function parseRoleOverride(value: unknown, role: string, locale: Locale = "en"): { ok: true; override: RoleModelOverride } | { ok: false; error: string } {
 	const raw = asRecord(value);
-	if (!raw) return { ok: false, error: `${role} must be an object` };
+	if (!raw) return { ok: false, error: translate(locale, "{role} must be an object", { role }) };
 	const override: RoleModelOverride = {};
 	if (raw.model !== undefined) {
 		if (
@@ -128,7 +136,7 @@ function parseRoleOverride(value: unknown, role: string): { ok: true; override: 
 			typeof (raw.model as Record<string, unknown>).provider !== "string" ||
 			typeof (raw.model as Record<string, unknown>).id !== "string"
 		) {
-			return { ok: false, error: `${role}.model must be {provider, id}` };
+			return { ok: false, error: translate(locale, "{role}.model must be {provider, id}", { role }) };
 		}
 		override.model = {
 			provider: (raw.model as { provider: string }).provider,
@@ -137,7 +145,7 @@ function parseRoleOverride(value: unknown, role: string): { ok: true; override: 
 	}
 	if (raw.thinkingLevel !== undefined) {
 		if (typeof raw.thinkingLevel !== "string") {
-			return { ok: false, error: `${role}.thinkingLevel must be a string` };
+			return { ok: false, error: translate(locale, "{role}.thinkingLevel must be a string", { role }) };
 		}
 		override.thinkingLevel = raw.thinkingLevel as ThinkingLevel;
 	}
@@ -145,13 +153,13 @@ function parseRoleOverride(value: unknown, role: string): { ok: true; override: 
 }
 
 /** A boolean map (tools / prompts switches): every value must be boolean. */
-function parseBooleanMap(value: unknown, field: string): { map?: Record<string, boolean>; error?: string } {
+function parseBooleanMap(value: unknown, field: string, locale: Locale = "en"): { map?: Record<string, boolean>; error?: string } {
 	if (value === undefined) return {};
 	const raw = asRecord(value);
-	if (!raw) return { error: `${field} must be an object` };
+	if (!raw) return { error: translate(locale, "{field} must be an object", { field }) };
 	const out: Record<string, boolean> = {};
 	for (const [key, entry] of Object.entries(raw)) {
-		if (typeof entry !== "boolean") return { error: `${field}.${key} must be a boolean` };
+		if (typeof entry !== "boolean") return { error: translate(locale, "{field}.{key} must be a boolean", { field, key }) };
 		out[key] = entry;
 	}
 	return { map: out };
@@ -160,32 +168,32 @@ function parseBooleanMap(value: unknown, field: string): { map?: Record<string, 
 /** agent: { workerRequestConcurrency?, models?, tools?, prompts? } — model/thinking validity against
  *  the catalog is checked by the route (validateChatSettings discipline);
  *  prompt switch-on membership is checked by the route (needs the store). */
-export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentSettings> {
+export function parseAgentSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<AgentSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	const settings: AgentSettings = {};
 	if (raw.workerRequestConcurrency !== undefined) {
 		if (typeof raw.workerRequestConcurrency !== "number" || !Number.isSafeInteger(raw.workerRequestConcurrency) || raw.workerRequestConcurrency <= 0) {
-			return { ok: false, error: "workerRequestConcurrency must be a positive, safely representable whole number" };
+			return { ok: false, error: translate(locale, "workerRequestConcurrency must be a positive, safely representable whole number") };
 		}
 		settings.workerRequestConcurrency = raw.workerRequestConcurrency;
 	}
 	if (raw.models !== undefined) {
 		const models = asRecord(raw.models);
-		if (!models) return { ok: false, error: "models must be an object" };
+		if (!models) return { ok: false, error: translate(locale, "models must be an object") };
 		const known = BACKGROUND_MODEL_ROLES as readonly string[];
 		const parsed: NonNullable<AgentSettings["models"]> = {};
 		for (const [role, value] of Object.entries(models)) {
 			if (!known.includes(role)) {
-				return { ok: false, error: `unknown role "${role}" (supported: ${known.join(", ")})` };
+				return { ok: false, error: translate(locale, "unknown role \"{role}\" (supported: {supported})", { role, supported: known.join(", ") }) };
 			}
-			const override = parseRoleOverride(value, role);
+			const override = parseRoleOverride(value, role, locale);
 			if (!override.ok) return { ok: false, error: override.error };
 			if (Object.keys(override.override).length) parsed[role as BackgroundModelRole] = override.override;
 		}
 		if (Object.keys(parsed).length) settings.models = parsed;
 	}
-	const tools = parseBooleanMap(raw.tools, "tools");
+	const tools = parseBooleanMap(raw.tools, "tools", locale);
 	if (tools.error) return { ok: false, error: tools.error };
 	if (tools.map) {
 		// Unknown tool keys are rejected at WRITE time (user decision
@@ -196,20 +204,20 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 		const supported = WRITABLE_TOOL_KEYS as readonly string[];
 		for (const key of Object.keys(tools.map)) {
 			if (!supported.includes(key)) {
-				return { ok: false, error: `unknown tool "${key}" (supported: ${supported.join(", ")})` };
+				return { ok: false, error: translate(locale, "unknown tool \"{tool}\" (supported: {supported})", { tool: key, supported: supported.join(", ") }) };
 			}
 		}
 		settings.tools = tools.map;
 	}
-	const prompts = parseBooleanMap(raw.prompts, "prompts");
+	const prompts = parseBooleanMap(raw.prompts, "prompts", locale);
 	if (prompts.error) return { ok: false, error: prompts.error };
 	if (prompts.map) settings.prompts = prompts.map;
 	if (raw.search !== undefined) {
 		const search = asRecord(raw.search);
-		if (!search) return { ok: false, error: "search must be an object" };
+		if (!search) return { ok: false, error: translate(locale, "search must be an object") };
 		if (search.engine !== undefined) {
 			if (!isSearchEngineId(search.engine)) {
-				return { ok: false, error: `search.engine must be ${SEARCH_ENGINES.map((engine) => `"${engine.id}"`).join(", ")}` };
+				return { ok: false, error: translate(locale, "search.engine must be {supported}", { supported: SEARCH_ENGINES.map((engine) => `"${engine.id}"`).join(", ") }) };
 			}
 			settings.search = { engine: search.engine };
 		}
@@ -220,17 +228,17 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 	// object shape only; `enabled` boolean when present. Absent = ON.
 	if (raw.graphTools !== undefined) {
 		const graphTools = asRecord(raw.graphTools);
-		if (!graphTools) return { ok: false, error: "graphTools must be an object" };
+		if (!graphTools) return { ok: false, error: translate(locale, "graphTools must be an object") };
 		if (graphTools.enabled !== undefined && typeof graphTools.enabled !== "boolean") {
-			return { ok: false, error: "graphTools.enabled must be a boolean" };
+			return { ok: false, error: translate(locale, "graphTools.enabled must be a boolean") };
 		}
 		settings.graphTools = graphTools.enabled === undefined ? {} : { enabled: graphTools.enabled };
 	}
 	if (raw.fileAccess !== undefined) {
-		const parsed = parseFileAccessSettings(raw.fileAccess);
+		const parsed = parseFileAccessSettings(raw.fileAccess, locale);
 		if (!parsed.ok) return parsed;
 		if (parsed.settings.folders.some((folder) => folder !== "~" && !folder.startsWith("~/") && !path.isAbsolute(folder))) {
-			return { ok: false, error: "fileAccess.folders must be absolute on the server filesystem (or start with ~/)" };
+			return { ok: false, error: translate(locale, "fileAccess.folders must be absolute on the server filesystem (or start with ~/)") };
 		}
 		settings.fileAccess = parsed.settings;
 	}
@@ -238,10 +246,10 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 }
 
 /** A hex-or-null color field (appearance colors): null = default. */
-function parseHexOrNull(value: unknown, field: string): { color?: string | null; error?: string } {
+function parseHexOrNull(value: unknown, field: string, locale: Locale = "en"): { color?: string | null; error?: string } {
 	if (value === null) return { color: null };
 	if (typeof value !== "string" || !isHexColor(value)) {
-		return { error: `${field} must be a #hex color or null` };
+		return { error: translate(locale, "{field} must be a #hex color or null", { field }) };
 	}
 	return { color: value };
 }
@@ -250,28 +258,28 @@ function parseHexOrNull(value: unknown, field: string): { color?: string | null;
  *  proseFontSize?, codeLigatures?, sessionNameSerif?, compactSessionList?, mdRendering?,
  *  expandByDefault? } —
  *  `theme` is shape-checked here (slug); whether it EXISTS is the route's check. */
-export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<AppearanceSettings> {
+export function parseAppearanceSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<AppearanceSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	const settings: AppearanceSettings = {};
 	if (raw.theme !== undefined) {
-		if (!isThemeId(raw.theme)) return { ok: false, error: "theme must be a theme id (lowercase slug)" };
+		if (!isThemeId(raw.theme)) return { ok: false, error: translate(locale, "theme must be a theme id (lowercase slug)") };
 		settings.theme = raw.theme;
 	}
 	if (raw.background !== undefined) {
-		const parsed = parseHexOrNull(raw.background, "background");
+		const parsed = parseHexOrNull(raw.background, "background", locale);
 		if (parsed.error) return { ok: false, error: parsed.error };
 		settings.background = parsed.color ?? null;
 	}
 	if (raw.colors !== undefined) {
 		const colors = asRecord(raw.colors);
-		if (!colors) return { ok: false, error: "colors must be an object" };
+		if (!colors) return { ok: false, error: translate(locale, "colors must be an object") };
 		const out: AppearanceColorOverrides = {};
 		for (const [key, value] of Object.entries(colors)) {
 			if (!(COLOR_OVERRIDE_KEYS as readonly string[]).includes(key)) {
-				return { ok: false, error: `unknown color "${key}" (supported: ${COLOR_OVERRIDE_KEYS.join(", ")})` };
+				return { ok: false, error: translate(locale, "unknown color \"{color}\" (supported: {supported})", { color: key, supported: COLOR_OVERRIDE_KEYS.join(", ") }) };
 			}
-			const parsed = parseHexOrNull(value, `colors.${key}`);
+			const parsed = parseHexOrNull(value, `colors.${key}`, locale);
 			if (parsed.error) return { ok: false, error: parsed.error };
 			out[key as ColorOverrideKey] = parsed.color ?? null;
 		}
@@ -279,7 +287,7 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 	}
 	if (raw.fontFamily !== undefined) {
 		if (raw.fontFamily !== null && (typeof raw.fontFamily !== "string" || !raw.fontFamily.trim())) {
-			return { ok: false, error: "fontFamily must be a non-empty string or null" };
+			return { ok: false, error: translate(locale, "fontFamily must be a non-empty string or null") };
 		}
 		settings.fontFamily = raw.fontFamily as string | null;
 	}
@@ -290,25 +298,25 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 			raw.proseFontSize < 12 ||
 			raw.proseFontSize > 24
 		) {
-			return { ok: false, error: "proseFontSize must be an integer between 12 and 24" };
+			return { ok: false, error: translate(locale, "proseFontSize must be an integer between 12 and 24") };
 		}
 		settings.proseFontSize = raw.proseFontSize;
 	}
 	if (raw.codeLigatures !== undefined) {
 		if (typeof raw.codeLigatures !== "boolean") {
-			return { ok: false, error: "codeLigatures must be a boolean" };
+			return { ok: false, error: translate(locale, "codeLigatures must be a boolean") };
 		}
 		settings.codeLigatures = raw.codeLigatures;
 	}
 	if (raw.sessionNameSerif !== undefined) {
 		if (typeof raw.sessionNameSerif !== "boolean") {
-			return { ok: false, error: "sessionNameSerif must be a boolean" };
+			return { ok: false, error: translate(locale, "sessionNameSerif must be a boolean") };
 		}
 		settings.sessionNameSerif = raw.sessionNameSerif;
 	}
 	if (raw.compactSessionList !== undefined) {
 		if (typeof raw.compactSessionList !== "boolean") {
-			return { ok: false, error: "compactSessionList must be a boolean" };
+			return { ok: false, error: translate(locale, "compactSessionList must be a boolean") };
 		}
 		settings.compactSessionList = raw.compactSessionList;
 	}
@@ -316,20 +324,20 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 		if (!isTranscriptMaxWidth(raw.transcriptMaxWidth)) {
 			return {
 				ok: false,
-				error: `transcriptMaxWidth must be an even integer between ${TRANSCRIPT_WIDTH_MIN_REM} and ${TRANSCRIPT_WIDTH_MAX_REM} (rem); omit it for Full`,
+				error: translate(locale, "transcriptMaxWidth must be an even integer between {min} and {max} (rem); omit it for Full", { min: TRANSCRIPT_WIDTH_MIN_REM, max: TRANSCRIPT_WIDTH_MAX_REM }),
 			};
 		}
 		settings.transcriptMaxWidth = raw.transcriptMaxWidth;
 	}
 	if (raw.adaptiveQuestions !== undefined) {
 		if (typeof raw.adaptiveQuestions !== "boolean") {
-			return { ok: false, error: "adaptiveQuestions must be a boolean" };
+			return { ok: false, error: translate(locale, "adaptiveQuestions must be a boolean") };
 		}
 		settings.adaptiveQuestions = raw.adaptiveQuestions;
 	}
 	if (raw.mdRendering !== undefined) {
 		const md = asRecord(raw.mdRendering);
-		if (!md) return { ok: false, error: "mdRendering must be an object" };
+		if (!md) return { ok: false, error: translate(locale, "mdRendering must be an object") };
 		const rendering: NonNullable<AppearanceSettings["mdRendering"]> = {};
 		if (md.headingWeight !== undefined) {
 			if (
@@ -338,17 +346,17 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 				md.headingWeight < 100 ||
 				md.headingWeight > 900
 			) {
-				return { ok: false, error: "mdRendering.headingWeight must be an integer between 100 and 900" };
+				return { ok: false, error: translate(locale, "mdRendering.headingWeight must be an integer between 100 and 900") };
 			}
 			rendering.headingWeight = md.headingWeight;
 		}
 		if (md.boldColor !== undefined) {
-			const parsed = parseHexOrNull(md.boldColor, "mdRendering.boldColor");
+			const parsed = parseHexOrNull(md.boldColor, "mdRendering.boldColor", locale);
 			if (parsed.error) return { ok: false, error: parsed.error };
 			rendering.boldColor = parsed.color ?? null;
 		}
 		if (md.italicColor !== undefined) {
-			const parsed = parseHexOrNull(md.italicColor, "mdRendering.italicColor");
+			const parsed = parseHexOrNull(md.italicColor, "mdRendering.italicColor", locale);
 			if (parsed.error) return { ok: false, error: parsed.error };
 			rendering.italicColor = parsed.color ?? null;
 		}
@@ -356,13 +364,13 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 	}
 	if (raw.expandByDefault !== undefined) {
 		const stored = asRecord(raw.expandByDefault);
-		if (!stored) return { ok: false, error: "expandByDefault must be an object" };
+		if (!stored) return { ok: false, error: translate(locale, "expandByDefault must be an object") };
 		const expandByDefault: NonNullable<AppearanceSettings["expandByDefault"]> = {};
 		for (const [kind, open] of Object.entries(stored)) {
 			if (!(DISCLOSURE_KINDS as readonly string[]).includes(kind)) {
-				return { ok: false, error: `unknown expandByDefault kind "${kind}" (supported: ${DISCLOSURE_KINDS.join(", ")})` };
+				return { ok: false, error: translate(locale, "unknown expandByDefault kind \"{kind}\" (supported: {supported})", { kind, supported: DISCLOSURE_KINDS.join(", ") }) };
 			}
-			if (typeof open !== "boolean") return { ok: false, error: `expandByDefault.${kind} must be a boolean` };
+			if (typeof open !== "boolean") return { ok: false, error: translate(locale, "expandByDefault.{kind} must be a boolean", { kind }) };
 			expandByDefault[kind as DisclosureKind] = open;
 		}
 		settings.expandByDefault = expandByDefault;
@@ -375,9 +383,9 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
  *  rungs and the BYOK embeddingModel died with the provider embedder
  *  (clustering is the free birth-session partition, labels are session
  *  names). Old-shape keys in a body are ignored, not rejected. */
-export function parseGraphSettingsBody(body: unknown): SettingsBodyResult<GraphSettings> {
+export function parseGraphSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<GraphSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	// Wave 7 collapse (owner ruling 2026-09-23) + the extraction-UX
 	// redesign (2026-09-24): the section is the master switch and the
 	// chunk budget. PUT is replace-whole — a body like {enabled: true} IS
@@ -386,16 +394,16 @@ export function parseGraphSettingsBody(body: unknown): SettingsBodyResult<GraphS
 	// sanitizer drops them; see sanitizeGraph).
 	const settings: GraphSettings = {};
 	if (raw.enabled !== undefined) {
-		if (typeof raw.enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
+		if (typeof raw.enabled !== "boolean") return { ok: false, error: translate(locale, "enabled must be a boolean") };
 		settings.enabled = raw.enabled;
 	}
 	if (raw.rendering !== undefined) {
-		if (typeof raw.rendering !== "boolean") return { ok: false, error: "rendering must be a boolean" };
+		if (typeof raw.rendering !== "boolean") return { ok: false, error: translate(locale, "rendering must be a boolean") };
 		settings.rendering = raw.rendering;
 	}
 	if (raw.extractionChunkTokens !== undefined) {
 		if (typeof raw.extractionChunkTokens !== "number" || !Number.isFinite(raw.extractionChunkTokens)) {
-			return { ok: false, error: "extractionChunkTokens must be a number" };
+			return { ok: false, error: translate(locale, "extractionChunkTokens must be a number") };
 		}
 		const floored = Math.floor(raw.extractionChunkTokens);
 		if (floored < EXTRACTION_CHUNK_TOKENS_FLOOR) {
@@ -404,7 +412,7 @@ export function parseGraphSettingsBody(body: unknown): SettingsBodyResult<GraphS
 			// cost more per extracted token than the content is worth.
 			return {
 				ok: false,
-				error: `extractionChunkTokens must be at least ${EXTRACTION_CHUNK_TOKENS_FLOOR} (smaller batches waste the per-run graph overhead)`,
+				error: translate(locale, "extractionChunkTokens must be at least {floor} (smaller batches waste the per-run graph overhead)", { floor: EXTRACTION_CHUNK_TOKENS_FLOOR }),
 			};
 		}
 		settings.extractionChunkTokens = floored;
@@ -417,29 +425,29 @@ export function parseGraphSettingsBody(body: unknown): SettingsBodyResult<GraphS
  *  present-but-empty slot object is rejected (absent slot = unset; say
  *  what you mean). Catalog validity is checked by the route
  *  (validateChatSettings discipline). */
-export function parseModelsSettingsBody(body: unknown): SettingsBodyResult<ModelsSettings> {
+export function parseModelsSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<ModelsSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	const settings: ModelsSettings = {};
 	for (const key of Object.keys(raw)) {
 		const known = MODEL_SLOTS as readonly string[];
 		if (!known.includes(key)) {
-			return { ok: false, error: `unknown slot "${key}" (supported: ${known.join(", ")})` };
+			return { ok: false, error: translate(locale, "unknown slot \"{slot}\" (supported: {supported})", { slot: key, supported: known.join(", ") }) };
 		}
-		const parsed = parseRoleOverride(raw[key], key);
+		const parsed = parseRoleOverride(raw[key], key, locale);
 		if (!parsed.ok) return { ok: false, error: parsed.error };
 		// BYOK (owner, 2026-09-22): a slot IS a model choice — no factory
 		// floor exists, so a thinkingLevel alone can never run; every slot
 		// write must carry the model (the level is an optional rider). An
 		// absent slot key clears the tier (replace-whole section).
 		if (!parsed.override.model) {
-			return { ok: false, error: `slot "${key}" must set a model (thinkingLevel alone cannot run — absent slot = unset)` };
+			return { ok: false, error: translate(locale, "slot \"{slot}\" must set a model (thinkingLevel alone cannot run — absent slot = unset)", { slot: key }) };
 		}
 		const slot: ModelSlot = parsed.override;
 		const retention = (raw[key] as Record<string, unknown>).cacheRetention;
 		if (retention !== undefined) {
 			if (!CACHE_RETENTIONS.some((value) => value === retention)) {
-				return { ok: false, error: `${key}.cacheRetention must be none, short, or long` };
+				return { ok: false, error: translate(locale, "{slot}.cacheRetention must be none, short, or long", { slot: key }) };
 			}
 			slot.cacheRetention = retention as ModelSlot["cacheRetention"];
 		}
@@ -456,25 +464,25 @@ export function parseModelsSettingsBody(body: unknown): SettingsBodyResult<Model
  *  smaller threshold would re-summarize the tail it just wrote). Absent =
  *  factory default 150k at resolution. Replace-whole, like every
  *  section. */
-export function parseCompactionSettingsBody(body: unknown): SettingsBodyResult<CompactionSettings> {
+export function parseCompactionSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<CompactionSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	const settings: CompactionSettings = {};
 	if (raw.includeReasoning !== undefined) {
 		if (typeof raw.includeReasoning !== "boolean") {
-			return { ok: false, error: "includeReasoning must be true or false" };
+			return { ok: false, error: translate(locale, "includeReasoning must be true or false") };
 		}
 		settings.includeReasoning = raw.includeReasoning;
 	}
 	if (raw.thresholdTokens !== undefined) {
 		if (typeof raw.thresholdTokens !== "number" || !Number.isFinite(raw.thresholdTokens)) {
-			return { ok: false, error: "thresholdTokens must be a number" };
+			return { ok: false, error: translate(locale, "thresholdTokens must be a number") };
 		}
 		const floored = Math.floor(raw.thresholdTokens);
 		if (floored < COMPACTION_THRESHOLD_FLOOR) {
 			return {
 				ok: false,
-				error: `thresholdTokens must be at least ${COMPACTION_THRESHOLD_FLOOR} (compaction keeps a ~20k-token recent tail — smaller budgets would churn it)`,
+				error: translate(locale, "thresholdTokens must be at least {floor} (compaction keeps a ~20k-token recent tail — smaller budgets would churn it)", { floor: COMPACTION_THRESHOLD_FLOOR }),
 			};
 		}
 		settings.thresholdTokens = floored;
@@ -484,29 +492,29 @@ export function parseCompactionSettingsBody(body: unknown): SettingsBodyResult<C
 
 /** records: { "<pluginId>:<recordKindId>": { extraction?: boolean } } —
  *  replace-whole like every section (stage C, owner q54). */
-export function parseRecordsSettingsBody(body: unknown): SettingsBodyResult<RecordsSettings> {
+export function parseRecordsSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<RecordsSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	const settings: RecordsSettings = {};
 	for (const [id, value] of Object.entries(raw)) {
-		if (!parsePluginKindId(id)) return { ok: false, error: `"${id}" is not a plugin record kind id` };
+		if (!parsePluginKindId(id)) return { ok: false, error: translate(locale, "\"{id}\" is not a plugin record kind id", { id }) };
 		const entry = asRecord(value);
-		if (!entry) return { ok: false, error: `${id} must be an object` };
-		if (entry.extraction !== undefined && typeof entry.extraction !== "boolean") return { ok: false, error: `${id}.extraction must be a boolean` };
+		if (!entry) return { ok: false, error: translate(locale, "{id} must be an object", { id }) };
+		if (entry.extraction !== undefined && typeof entry.extraction !== "boolean") return { ok: false, error: translate(locale, "{id}.extraction must be a boolean", { id }) };
 		settings[id] = entry.extraction === undefined ? {} : { extraction: entry.extraction };
 	}
 	return { ok: true, settings };
 }
 
 /** Dictation preferences replace the whole section, like other settings. */
-export function parseDictationSettingsBody(body: unknown): SettingsBodyResult<DictationSettings> {
+export function parseDictationSettingsBody(body: unknown, locale: Locale = "en"): SettingsBodyResult<DictationSettings> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
-	if (raw.language !== undefined && !isDictationLanguage(raw.language)) return { ok: false, error: "Unsupported dictation language" };
-	if (raw.engine !== undefined && !isDictationEngineId(raw.engine)) return { ok: false, error: "Unsupported dictation engine" };
-	if (raw.groqModel !== undefined && !isGroqDictationModel(raw.groqModel)) return { ok: false, error: "Unsupported Groq dictation model" };
-	if (raw.customBaseUrl !== undefined && (typeof raw.customBaseUrl !== "string" || raw.customBaseUrl.length > 2048 || (raw.customBaseUrl.trim() && !normalizeBaseUrl(raw.customBaseUrl)))) return { ok: false, error: "Invalid transcription server base URL" };
-	if (raw.customModel !== undefined && (typeof raw.customModel !== "string" || raw.customModel.length > 256)) return { ok: false, error: "Invalid transcription model name" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
+	if (raw.language !== undefined && !isDictationLanguage(raw.language)) return { ok: false, error: translate(locale, "Unsupported dictation language") };
+	if (raw.engine !== undefined && !isDictationEngineId(raw.engine)) return { ok: false, error: translate(locale, "Unsupported dictation engine") };
+	if (raw.groqModel !== undefined && !isGroqDictationModel(raw.groqModel)) return { ok: false, error: translate(locale, "Unsupported Groq dictation model") };
+	if (raw.customBaseUrl !== undefined && (typeof raw.customBaseUrl !== "string" || raw.customBaseUrl.length > 2048 || (raw.customBaseUrl.trim() && !normalizeBaseUrl(raw.customBaseUrl)))) return { ok: false, error: translate(locale, "Invalid transcription server base URL") };
+	if (raw.customModel !== undefined && (typeof raw.customModel !== "string" || raw.customModel.length > 256)) return { ok: false, error: translate(locale, "Invalid transcription model name") };
 	return { ok: true, settings: sanitizeDictationSettings(raw) };
 }
 
@@ -517,17 +525,18 @@ export function parseDictationSettingsBody(body: unknown): SettingsBodyResult<Di
  *  tri-state capability pin, not a backend execution toggle. */
 export function parseCustomModelOverridesBody(
 	body: unknown,
+	locale: Locale = "en",
 ): SettingsBodyResult<Record<string, CustomModelOverride>> {
 	const raw = asRecord(body);
-	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (!raw) return { ok: false, error: translate(locale, "Invalid JSON body") };
 	const map = asRecord(raw.overrides);
-	if (!map) return { ok: false, error: "overrides must be a { modelId: { context?, maxTokens?, reasoning? } } map" };
+	if (!map) return { ok: false, error: translate(locale, "overrides must be a { modelId: { context?, maxTokens?, reasoning? } } map") };
 	const out: Record<string, CustomModelOverride> = {};
 	for (const [key, value] of Object.entries(map)) {
 		const id = key.trim();
-		if (!id) return { ok: false, error: "override keys must be non-empty model ids" };
+		if (!id) return { ok: false, error: translate(locale, "override keys must be non-empty model ids") };
 		const entry = asRecord(value);
-		if (!entry) return { ok: false, error: `override for ${id} must be an object` };
+		if (!entry) return { ok: false, error: translate(locale, "override for {id} must be an object", { id }) };
 		const pin: CustomModelOverride = {};
 		for (const field of ["context", "maxTokens"] as const) {
 			const v = entry[field];
@@ -535,13 +544,13 @@ export function parseCustomModelOverridesBody(
 			if (typeof v !== "number" || !Number.isInteger(v) || v < CUSTOM_MODEL_PIN_FLOOR) {
 				return {
 					ok: false,
-					error: `${field} for ${id} must be a whole number of tokens at least ${CUSTOM_MODEL_PIN_FLOOR}`,
+					error: translate(locale, "{field} for {id} must be a whole number of tokens at least {floor}", { field, id, floor: CUSTOM_MODEL_PIN_FLOOR }),
 				};
 			}
 			pin[field] = v;
 		}
 		if (entry.reasoning !== undefined) {
-			if (typeof entry.reasoning !== "boolean") return { ok: false, error: `reasoning for ${id} must be true or false` };
+			if (typeof entry.reasoning !== "boolean") return { ok: false, error: translate(locale, "reasoning for {id} must be true or false", { id }) };
 			pin.reasoning = entry.reasoning;
 		}
 		Object.defineProperty(out, id, { value: pin, enumerable: true, configurable: true, writable: true });

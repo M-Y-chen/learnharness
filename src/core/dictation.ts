@@ -1,6 +1,7 @@
 export const DICTATION_ENGINES = [
 	{ id: "deepgram", label: "Deepgram", keyId: "DEEPGRAM_API_KEY" },
 	{ id: "parakeet", label: "Parakeet (on-device)" },
+	{ id: "sensevoice", label: "SenseVoice (on-device)" },
 	{ id: "custom", label: "Custom transcription server" },
 	{ id: "openai", label: "OpenAI", keyId: "OPENAI_API_KEY" },
 	{ id: "groq", label: "Groq", keyId: "GROQ_API_KEY" },
@@ -19,9 +20,16 @@ export const DICTATION_SAMPLE_RATE = 16000;
 export const DICTATION_MAX_PCM_BYTES = 10 * 60 * DICTATION_SAMPLE_RATE * 2;
 
 /** Preserve configured legacy Deepgram setups without picking a cloud
- * engine for a new learner. Other API keys never select dictation. */
-export function selectedDictationEngine(engine: DictationEngineId | undefined, deepgramKeyPresent: boolean): DictationEngineId | null {
-	return engine ?? (deepgramKeyPresent ? "deepgram" : null);
+ * engine for a new learner. Other API keys never select dictation.
+ * `localFallback` lets a localized UI default to an on-device engine when no
+ * engine was saved and no Deepgram key exists; English/upstream callers pass
+ * nothing and keep the historical null. */
+export function selectedDictationEngine(
+	engine: DictationEngineId | undefined,
+	deepgramKeyPresent: boolean,
+	localFallback: DictationEngineId | null = null,
+): DictationEngineId | null {
+	return engine ?? (deepgramKeyPresent ? "deepgram" : localFallback);
 }
 
 /** Nova-3 monolingual language codes, including documented locale aliases.

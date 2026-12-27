@@ -1,5 +1,6 @@
 import {
 	clampChatLevel,
+	currentUiLocale,
 	effectiveSettings,
 	getChat,
 	parseSettingsBody,
@@ -7,6 +8,7 @@ import {
 	validateChatSettings,
 } from "@/src/server";
 import type { ChatSettings } from "@/src/core";
+import { translate } from "@/lib/i18n/translate.ts";
 
 /**
  * The per-chat model control (model-control wave): replace-whole settings —
@@ -26,13 +28,14 @@ import type { ChatSettings } from "@/src/core";
  */
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	if (!getChat(id)) return Response.json({ error: "Not found" }, { status: 404 });
+	const locale = currentUiLocale();
+	if (!getChat(id)) return Response.json({ error: translate(locale, "Not found") }, { status: 404 });
 
 	const body = await req.json().catch(() => null);
-	const parsed = parseSettingsBody(body);
+	const parsed = parseSettingsBody(body, locale);
 	if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
 
-	const verdict = validateChatSettings(parsed.settings);
+	const verdict = validateChatSettings(parsed.settings, locale);
 	if (!verdict.ok) {
 		return Response.json({ error: verdict.error, supported: verdict.supported }, { status: 400 });
 	}

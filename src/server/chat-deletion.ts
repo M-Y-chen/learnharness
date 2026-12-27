@@ -15,6 +15,8 @@ import { sideChats } from "./side-chat.ts";
 import { stores } from "./stores.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 import { clearTurnFailure } from "./turn-runs.ts";
+import { currentUiLocale } from "./locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
 
 const WIND_DOWN_TIMEOUT_MS = 10_000;
 const WIND_DOWN_POLL_MS = 50;
@@ -40,15 +42,16 @@ export class ChatDeletionError extends Error {
 }
 
 export function runningWorkBlocker(chatId: string): ChatDeletionError | null {
-	if (isTurnRunning(chatId)) return new ChatDeletionError("A turn is running in this session — try again when it finishes", 409, "turn_in_flight", chatId, []);
+	const locale = currentUiLocale();
+	if (isTurnRunning(chatId)) return new ChatDeletionError(translate(locale, "A turn is running in this session — try again when it finishes"), 409, "turn_in_flight", chatId, []);
 	// A legacy terminal result waiting for delivery is not running computation.
 	const runningJobs = stores.jobStore.listJobs(chatId).filter(job => job.status === "running" && (!job.result || isJobLive(job.id)));
-	return runningJobs.length ? new ChatDeletionError("Background jobs are still running in this session — try again when they finish", 409,
+	return runningJobs.length ? new ChatDeletionError(translate(locale, "Background jobs are still running in this session — try again when they finish"), 409,
 		"jobs_running", chatId, runningJobs.map(job => job.id)) : null;
 }
 
 export function extractionWindingDown(chatId: string): ChatDeletionError {
-	return new ChatDeletionError("The session's extraction is still winding down — try again in a moment", 503, "extraction_winding_down", chatId);
+	return new ChatDeletionError(translate(currentUiLocale(), "The session's extraction is still winding down — try again in a moment"), 503, "extraction_winding_down", chatId);
 }
 
 async function windDown(chatIds: readonly string[]): Promise<void> {
@@ -62,12 +65,12 @@ async function windDown(chatIds: readonly string[]): Promise<void> {
 
 export function requireDeletionReservation(chatIds: readonly string[]): ChatDeletionReservation {
 	const reservation = reserveChatDeletion(chatIds);
-	if (!reservation) throw new ChatDeletionError(deletionPending.error, 409, deletionPending.code);
+	if (!reservation) throw new ChatDeletionError(translate(currentUiLocale(), "This session is being deleted — try again when deletion finishes."), 409, deletionPending.code);
 	return reservation;
 }
 
-const notFound = (id: string) => new ChatDeletionError("No such session", 404, "not_found", id);
-const bindingUnavailable = (id: string) => new ChatDeletionError("This session's saved record binding is unavailable — you can delete the session without removing its traces", 409, "record-kind-unavailable", id);
+const notFound = (id: string) => new ChatDeletionError(translate(currentUiLocale(), "No such session"), 404, "not_found", id);
+const bindingUnavailable = (id: string) => new ChatDeletionError(translate(currentUiLocale(), "This session's saved record binding is unavailable — you can delete the session without removing its traces"), 409, "record-kind-unavailable", id);
 
 type PluginTarget = Extract<ChatRecordTarget, { status: "plugin" }>;
 interface DeletePlan { chat: SavedChatRecord; target: ChatRecordTarget | null; entry: ChatDeletionEntry }
@@ -116,7 +119,7 @@ export async function deleteReservedChats<T>(
 		const plans: DeletePlan[] = chats.map((chat, index) => {
 			const target = mode === "purge" ? chatRecordTarget(chat, classifyChatSessionKind(chat, host), host) : null;
 			if (target?.status === "unavailable") throw bindingUnavailable(chat.id);
-			if (target?.status === "plugin" && !target.definition.purge) throw new ChatDeletionError(`${target.label} cannot remove a session's traces`, 409, "purge-unsupported", chat.id);
+			if (target?.status === "plugin" && !target.definition.purge) throw new ChatDeletionError(translate(currentUiLocale(), "{label} cannot remove a session's traces", { label: target.label }), 409, "purge-unsupported", chat.id);
 			const entry = report.chats[index]!;
 			if (target?.status === "plugin") entry.purge = "not_attempted";
 			const plan = { chat, target, entry };
@@ -161,7 +164,7 @@ export async function deleteReservedChats<T>(
 				}
 			} catch (error) {
 				console.error("[deletion] could not invalidate plugin record coverage:", error);
-				throw new ChatDeletionError("Could not clear the selected record coverage. The sessions were kept and no plugin purge hook ran.", 500, "purge_failed", undefined, undefined, report);
+				throw new ChatDeletionError(translate(currentUiLocale(), "Could not clear the selected record coverage. The sessions were kept and no plugin purge hook ran."), 500, "purge_failed", undefined, undefined, report);
 			}
 			try {
 				for (const plan of purges) {
@@ -181,7 +184,7 @@ export async function deleteReservedChats<T>(
 				if (purges.length) for (const plan of plans) plan.chat = requirePurge(plan);
 			} catch (error) {
 				console.error("[deletion] plugin record purge could not finish:", error);
-				throw new ChatDeletionError("Could not remove all selected record traces. The sessions were kept; some traces may already have been removed. Try again.",
+				throw new ChatDeletionError(translate(currentUiLocale(), "Could not remove all selected record traces. The sessions were kept; some traces may already have been removed. Try again."),
 					500, "purge_failed", undefined, undefined, report);
 			}
 			try { return finish(plans, reservation, report); }
@@ -198,7 +201,7 @@ export async function deleteReservedChats<T>(
 
 export function deletionIoFailure(error: unknown, report: DeletionReport): ChatDeletionError {
 	console.error("[deletion] host deletion could not finish:", error);
-	return new ChatDeletionError("Could not finish source deletion. Some entries may already have been removed; refresh or retry.", 500,
+	return new ChatDeletionError(translate(currentUiLocale(), "Could not finish source deletion. Some entries may already have been removed; refresh or retry."), 500,
 		"deletion_failed", undefined, undefined, report);
 }
 

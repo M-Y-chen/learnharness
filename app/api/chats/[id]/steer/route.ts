@@ -11,31 +11,33 @@
 // registry copy survives a question termination or abort and rides the
 // chat's next run.
 import { ChatInputError, parseUserSteerInput } from "@/src/core";
-import { getChat, prepareAndSteerChat } from "@/src/server";
+import { currentUiLocale, getChat, prepareAndSteerChat } from "@/src/server";
+import { translate, translateKnown } from "@/lib/i18n/translate.ts";
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
 	const { id } = await ctx.params;
-	if (!getChat(id)) return Response.json({ error: "unknown chat" }, { status: 404 });
+	const locale = currentUiLocale();
+	if (!getChat(id)) return Response.json({ error: translate(locale, "unknown chat") }, { status: 404 });
 	let body: { input?: unknown } | null;
 	try {
 		body = await request.json();
 	} catch {
-		return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+		return Response.json({ error: translate(locale, "Invalid JSON body") }, { status: 400 });
 	}
 	let input;
 	try {
 		input = parseUserSteerInput(body?.input);
 	} catch (err) {
-		if (err instanceof ChatInputError) return Response.json({ error: err.message }, { status: 400 });
+		if (err instanceof ChatInputError) return Response.json({ error: translateKnown(locale, err.message) }, { status: 400 });
 		throw err;
 	}
 	try {
 		const result = await prepareAndSteerChat(id, input);
-		if (result === "stale") return Response.json({ code: "submission-stale", error: "The live submission target changed. Your input has been kept." }, { status: 412 });
-		if (result === "settled") return Response.json({ error: "no live turn to steer" }, { status: 409 });
+		if (result === "stale") return Response.json({ code: "submission-stale", error: translate(locale, "The live submission target changed. Your input has been kept.") }, { status: 412 });
+		if (result === "settled") return Response.json({ error: translate(locale, "no live turn to steer") }, { status: 409 });
 		return Response.json({ ok: true });
 	} catch (err) {
-		if (err instanceof ChatInputError) return Response.json({ error: err.message }, { status: 400 });
+		if (err instanceof ChatInputError) return Response.json({ error: translateKnown(locale, err.message) }, { status: 400 });
 		throw err;
 	}
 }

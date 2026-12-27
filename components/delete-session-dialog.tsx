@@ -4,6 +4,10 @@ import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { HostDialog } from "@/components/host-dialog";
 import type { ChatDeleteMode, ChatListItem, FolderDeletionScope } from "@/src/core";
 import type { ChatRecordView } from "@/components/session-kind-catalog";
+import { createTranslate, useLocale, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
+import { translateKnown } from "@/lib/i18n/translate.ts";
+
+const english = createTranslate("en");
 
 /** The graph-traces checkbox copy (owner, 2026-09-24 flow rework — was
  *  the purge option's body in the two-button design): the
@@ -32,26 +36,52 @@ export const SESSION_DELETE_COPY: DeleteDialogCopy = {
 	traces: TRACES_COPY,
 };
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+function translatedTracesCopy(t: TranslateFunction): { title: string; body: string } {
+	return {
+		title: t("Also remove its graph traces"),
+		body: t("This session’s topics, links, and events leave the graph too. Topics other sessions or imported notes also cover survive; topics only this session created are removed entirely."),
+	};
+}
+
+/** The session dialog's wording in the active locale; English by default. */
+export function sessionDeleteCopy(t: TranslateFunction = english): DeleteDialogCopy {
+	return {
+		label: t("Delete session"),
+		testid: SESSION_DELETE_COPY.testid,
+		heading: t("Delete session?"),
+		body: t("This permanently removes the session — its messages, background jobs, and extraction records. Everything it added to the graph stays unless you check below. This cannot be undone."),
+		traces: translatedTracesCopy(t),
+	};
+}
 
 /** The folder Delete's wording (owner, 2026-11-18): the session dialog's
  *  shape, plural, saying what goes and where notes move. */
-export function folderDeleteCopy(input: { sessions: number; noRecord?: number; subfolders: number; notes: number; parentName: string | null }): DeleteDialogCopy {
-	const what = [count(input.sessions, "session", "sessions"), ...(input.subfolders ? [count(input.subfolders, "subfolder", "subfolders")] : [])].join(" and ");
-	const notes = input.notes
-		? ` ${count(input.notes, "imported notes file", "imported notes files")} inside ${input.notes === 1 ? "moves" : "move"} to ${input.parentName === null ? "the top level" : `“${input.parentName}”`}.`
-		: "";
+export function folderDeleteCopy(input: { sessions: number; noRecord?: number; subfolders: number; notes: number; parentName: string | null }, t: TranslateFunction = english): DeleteDialogCopy {
+	const sessions = input.sessions === 1 ? t("{n} session", { n: input.sessions }) : t("{n} sessions", { n: input.sessions });
+	const subfolders = input.subfolders
+		? (input.subfolders === 1 ? t("{n} subfolder", { n: input.subfolders }) : t("{n} subfolders", { n: input.subfolders }))
+		: null;
+	const what = subfolders === null ? sessions : t("{sessions} and {subfolders}", { sessions, subfolders });
+	const destination = input.parentName === null ? t("the top level") : `“${input.parentName}”`;
+	let notes = "";
+	if (input.notes) {
+		notes = " " + (input.notes === 1
+			? t("{n} imported notes file inside moves to {destination}.", { n: input.notes, destination })
+			: t("{n} imported notes files inside move to {destination}.", { n: input.notes, destination }));
+	}
 	const allWithoutRecord = input.noRecord === input.sessions;
-	const records = allWithoutRecord ? "messages and background jobs" : "messages, background jobs, and extraction records";
-	const graphNote = allWithoutRecord ? "" : " Everything they added to the graph stays unless you check below.";
+	const records = allWithoutRecord ? t("messages and background jobs") : t("messages, background jobs, and extraction records");
+	const base = t("This permanently removes the folder and the {what} inside — the sessions’ {records}.", { what, records });
+	const graphNote = allWithoutRecord ? "" : " " + t("Everything they added to the graph stays unless you check below.");
+	const body = `${base}${graphNote}${notes} ${t("This cannot be undone.")}`;
 	return {
-		label: "Delete folder",
+		label: t("Delete folder"),
 		testid: "delete-folder-dialog",
-		heading: "Delete folder?",
-		body: `This permanently removes the folder and the ${what} inside — the sessions’ ${records}.${graphNote}${notes} This cannot be undone.`,
+		heading: t("Delete folder?"),
+		body,
 		traces: allWithoutRecord ? null : {
-			title: "Also remove their graph traces",
-			body: "These sessions’ topics, links, and events leave the graph too. Topics other sessions or imported notes also cover survive; topics only these sessions created are removed entirely.",
+			title: t("Also remove their graph traces"),
+			body: t("These sessions’ topics, links, and events leave the graph too. Topics other sessions or imported notes also cover survive; topics only these sessions created are removed entirely."),
 		},
 	};
 }
@@ -65,21 +95,20 @@ export interface DeletionChoice {
 	intro: string;
 	traces: { title: string; body: string; disabled: boolean } | null;
 }
-export function deletionChoice(record: ChatRecordView): DeletionChoice {
-	const removes = "This permanently removes the session — its messages, background jobs, and extraction records.";
+export function deletionChoice(record: ChatRecordView, t: TranslateFunction = english): DeletionChoice {
 	switch (record.status) {
 		case "graph":
-			return { intro: `${removes} Everything it added to the graph stays unless you check below. This cannot be undone.`, traces: { title: TRACES_COPY.title, body: TRACES_COPY.body, disabled: false } };
+			return { intro: t("This permanently removes the session — its messages, background jobs, and extraction records. Everything it added to the graph stays unless you check below. This cannot be undone."), traces: { ...translatedTracesCopy(t), disabled: false } };
 		case "none":
-			return { intro: "This permanently removes the session — its messages and background jobs. This cannot be undone.", traces: null };
+			return { intro: t("This permanently removes the session — its messages and background jobs. This cannot be undone."), traces: null };
 		case "plugin":
 			return record.record.purge
-				? { intro: `${removes} Everything it added to ${record.record.label} stays unless you check below. This cannot be undone.`,
-					traces: { title: `Also remove its ${record.record.label} traces`, body: `${record.record.pluginName} removes what this session added to ${record.record.label}.`, disabled: false } }
-				: { intro: `${removes} Everything it added to ${record.record.label} stays. This cannot be undone.`, traces: null };
+				? { intro: t("This permanently removes the session — its messages, background jobs, and extraction records. Everything it added to {label} stays unless you check below. This cannot be undone.", { label: record.record.label }),
+					traces: { title: t("Also remove its {label} traces", { label: record.record.label }), body: t("{plugin} removes what this session added to {label}.", { plugin: record.record.pluginName, label: record.record.label }), disabled: false } }
+				: { intro: t("This permanently removes the session — its messages, background jobs, and extraction records. Everything it added to {label} stays. This cannot be undone.", { label: record.record.label }), traces: null };
 		case "unavailable":
-			return { intro: `${removes} Its record stays as it is. This cannot be undone.`,
-				traces: { title: "Also remove its traces", body: "Unavailable while the plugin that owns this session's record is disabled or not installed.", disabled: true } };
+			return { intro: t("This permanently removes the session — its messages, background jobs, and extraction records. Its record stays as it is. This cannot be undone."),
+				traces: { title: t("Also remove its traces"), body: t("Unavailable while the plugin that owns this session's record is disabled or not installed."), disabled: true } };
 	}
 }
 
@@ -120,6 +149,7 @@ export function DeleteSessionDialog({
 	/** Success path — the sidebar owns navigation + list patching. */
 	onDeleted: (id: string, mode: ChatDeleteMode, graphRevision: number) => void;
 }) {
+	const t = useT();
 	const [traces, setTraces] = useState(false);
 	const [busy, setBusy] = useState(false);
 	// Retry IS pressing Delete again: the mode always derives from the
@@ -137,7 +167,7 @@ export function DeleteSessionDialog({
 		}
 	}, [chat]);
 
-	const choice = deletionChoice(record);
+	const choice = deletionChoice(record, t);
 	const run = async () => {
 		if (!chat || busy) return;
 		const mode: ChatDeleteMode = traces && choice.traces && !choice.traces.disabled ? "purge" : "preserve";
@@ -154,13 +184,13 @@ export function DeleteSessionDialog({
 			if (!res.ok) {
 				// 409 (turn/jobs running) and 503 (extraction winding down) are
 				// both retryable — keep the dialog open, show the server's line.
-				setFailure({ code: body.code ?? "error", error: body.error ?? `Delete failed (${res.status})` });
+				setFailure({ code: body.code ?? "error", error: body.error ?? t("Delete failed ({status})", { status: res.status }) });
 				setBusy(false);
 				return;
 			}
 			onDeleted(chat.id, mode, body.graphRevision ?? 0);
 		} catch {
-			setFailure({ code: "network", error: "Delete failed — network error. Try again." });
+			setFailure({ code: "network", error: t("Delete failed — network error. Try again.") });
 			setBusy(false);
 		}
 	};
@@ -194,8 +224,8 @@ export function DeleteSessionBody({
 	onClose,
 	onRun,
 	renderFrame,
-	copy = SESSION_DELETE_COPY,
-	choice = { intro: copy.body, traces: copy.traces ? { ...copy.traces, disabled: false } : null },
+	copy: providedCopy,
+	choice: providedChoice,
 }: {
 	chat: Pick<ChatListItem, "id" | "title">;
 	choice?: DeletionChoice;
@@ -210,6 +240,10 @@ export function DeleteSessionBody({
 	/** The wording; the folder Delete reuses this exact surface. */
 	copy?: DeleteDialogCopy;
 }) {
+	const t = useT();
+	const locale = useLocale();
+	const copy = providedCopy ?? sessionDeleteCopy(t);
+	const choice = providedChoice ?? { intro: copy.body, traces: copy.traces ? { ...copy.traces, disabled: false } : null };
 	const frame = (
 		<div
 			role="dialog"
@@ -256,7 +290,7 @@ export function DeleteSessionBody({
 					data-testid="delete-failure"
 					className="mt-3 rounded-sm border border-border/60 px-3 py-2 text-xs"
 				>
-					<span className="text-foreground">{failure.error}</span>
+					<span className="text-foreground">{translateKnown(locale, failure.error)}</span>
 					<button
 						type="button"
 						data-testid="delete-retry"
@@ -264,7 +298,7 @@ export function DeleteSessionBody({
 						disabled={busy}
 						className="ml-3 text-xs text-foreground underline-offset-2 hover:underline disabled:opacity-40"
 					>
-						Try again
+						{t("Try again")}
 					</button>
 				</div>
 			)}
@@ -279,7 +313,7 @@ export function DeleteSessionBody({
 					disabled={busy}
 					className="rounded-sm px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
 				>
-					Cancel
+					{t("Cancel")}
 				</button>
 				<button
 					type="button"
@@ -288,7 +322,7 @@ export function DeleteSessionBody({
 					disabled={busy}
 					className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40"
 				>
-					{busy ? "Deleting…" : "Delete"}
+					{busy ? t("Deleting…") : t("Delete")}
 				</button>
 			</div>
 		</div>
@@ -308,6 +342,8 @@ export function DeleteFolderDialog({
 	onClose: () => void;
 	onDeleted: (result: { deletedChatIds: string[]; graphRevision: number }) => void;
 }) {
+	const t = useT();
+	const locale = useLocale();
 	const [traces, setTraces] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<{ code: string; error: string } | null>(null);
@@ -332,17 +368,17 @@ export function DeleteFolderDialog({
 			});
 			const body = (await res.json()) as { error?: string; code?: string; graphRevision?: number; deletedChatIds?: string[] };
 			if (body.code === "folder_scope_changed" || body.code === "not_found") {
-				onStale(body.error ?? "This folder changed. Nothing was deleted.");
+				onStale(translateKnown(locale, body.error ?? t("This folder changed. Nothing was deleted.")));
 				return;
 			}
 			if (!res.ok) {
-				setFailure({ code: body.code ?? "error", error: body.error ?? `Delete failed (${res.status})` });
+				setFailure({ code: body.code ?? "error", error: body.error ?? t("Delete failed ({status})", { status: res.status }) });
 				setBusy(false);
 				return;
 			}
 			onDeleted({ deletedChatIds: body.deletedChatIds ?? [], graphRevision: body.graphRevision ?? 0 });
 		} catch {
-			setFailure({ code: "network", error: "Delete failed — network error. Try again." });
+			setFailure({ code: "network", error: t("Delete failed — network error. Try again.") });
 			setBusy(false);
 		}
 	};

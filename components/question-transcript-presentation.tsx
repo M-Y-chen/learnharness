@@ -6,6 +6,7 @@ import { useDisclosure } from "@/components/disclosure-store";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { TranscriptChevron, transcriptDisclosureTriggerClass } from "@/components/transcript-entry";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n/react.tsx";
 
 export const QUESTION_TRANSCRIPT_CARD = "rounded-xl border bg-card text-card-foreground";
 export const QUESTION_NEUTRAL_STATUS_COLOR = "var(--muted-foreground)";
@@ -29,6 +30,7 @@ export function QuestionTranscriptPrompt({ question, details, questionRef, detai
 
 /** Why and Answer share the same presentation and disclosure setting. */
 export function QuestionDisclosure({ label, text }: { label: "Why" | "Answer"; text: string }) {
+	const t = useT();
 	const [open, setOpen] = useDisclosure("why");
 	return (
 		<div className="mt-2" data-testid={label === "Why" ? "tucked-explanation" : "tucked-answer"}>
@@ -41,12 +43,12 @@ export function QuestionDisclosure({ label, text }: { label: "Why" | "Answer"; t
 				}}
 				className={cn(transcriptDisclosureTriggerClass, "w-fit font-medium")}
 			>
-				{open ? `Hide ${label.toLowerCase()}` : label}
+				{open ? (label === "Why" ? t("Hide why") : t("Hide answer")) : (label === "Why" ? t("Why") : t("Answer"))}
 				<TranscriptChevron />
 			</button>
 			{open && (
 				<div className="mt-1.5 rounded-lg bg-muted py-2 text-sm text-foreground/50">
-					<span className="font-medium text-muted-foreground">{`${label}: `}</span>
+					<span className="font-medium text-muted-foreground">{label === "Why" ? t("Why:") : t("Answer:")}{" "}</span>
 					{/* Keep the first paragraph next to its label; later paragraphs remain separate. */}
 					<ToolContentResponse className="inline [&>p:first-child]:inline [&>p:first-child]:m-0">{text}</ToolContentResponse>
 				</div>

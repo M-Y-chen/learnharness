@@ -20,6 +20,9 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 import { piModels } from "../agent/models.ts";
 import { customProviderAvailable } from "./custom-provider.ts";
 import { chatGPTConnected, chatGPTModel, chatGPTModels, chatGPTStatus, refreshChatGPTModels } from "../agent/chatgpt-bridge.ts";
@@ -280,15 +283,15 @@ export type SettingsValidation =
  *  - thinkingLevel: must be in the resolved model's supported list —
  *    the model the picker writes against (settings.model, else config's
  *    prober/teacher pin; one controller, so the two specs share it). */
-export function validateChatSettings(settings: ChatSettings): SettingsValidation {
+export function validateChatSettings(settings: ChatSettings, locale: Locale = currentUiLocale()): SettingsValidation {
 	const providers = connectionProviderIds();
 	if (settings.model) {
 		const { provider, id } = settings.model;
 		if (!providers.includes(provider)) {
-			return { ok: false, error: `Unknown provider "${provider}" — configured: ${providers.join(", ")}` };
+			return { ok: false, error: translate(locale, "Unknown provider \"{provider}\" — configured: {configured}", { provider, configured: providers.join(", ") }) };
 		}
 		if (!connectionModel(provider, id)) {
-			return { ok: false, error: `No model "${id}" in the ${provider} catalog` };
+			return { ok: false, error: translate(locale, "No model \"{model}\" in the {provider} catalog", { model: id, provider }) };
 		}
 	}
 	// BYOK interlude (owner, 2026-09-22): thinking levels NEVER reject a
@@ -305,27 +308,27 @@ export function validateChatSettings(settings: ChatSettings): SettingsValidation
  * selections must not prevent repairing another slot or editing thinking.
  * Only the SAME slot's provider+id can pass through; runtime admission stays
  * separate. Callers without a stored section retain strict catalog checking. */
-export function validateModelsSettings(settings: ModelsSettings, stored?: ModelsSettings): SettingsValidation {
+export function validateModelsSettings(settings: ModelsSettings, stored?: ModelsSettings, locale: Locale = currentUiLocale()): SettingsValidation {
 	for (const name of MODEL_SLOTS) {
 		const slot = settings[name];
 		if (!slot) continue;
 		const previous = stored?.[name]?.model;
 		if (slot.model && previous && slot.model.provider === previous.provider && slot.model.id === previous.id) continue;
-		const verdict = validateSlotSpec(name, slot);
+		const verdict = validateSlotSpec(name, slot, locale);
 		if (!verdict.ok) return verdict;
 	}
 	return { ok: true };
 }
 
-function validateSlotSpec(name: ModelSlotName, slot: { model?: { provider: string; id: string }; thinkingLevel?: ThinkingLevel }): SettingsValidation {
+function validateSlotSpec(name: ModelSlotName, slot: { model?: { provider: string; id: string }; thinkingLevel?: ThinkingLevel }, locale: Locale = "en"): SettingsValidation {
 	const providers = connectionProviderIds();
 	if (slot.model) {
 		const { provider, id } = slot.model;
 		if (!providers.includes(provider)) {
-			return { ok: false, error: `Unknown provider "${provider}" — configured: ${providers.join(", ")}` };
+			return { ok: false, error: translate(locale, "Unknown provider \"{provider}\" — configured: {configured}", { provider, configured: providers.join(", ") }) };
 		}
 		if (!connectionModel(provider, id)) {
-			return { ok: false, error: `No model "${id}" in the ${provider} catalog` };
+			return { ok: false, error: translate(locale, "No model \"{model}\" in the {provider} catalog", { model: id, provider }) };
 		}
 	}
 	// BYOK interlude (owner, 2026-09-22): the supported-level verdict is

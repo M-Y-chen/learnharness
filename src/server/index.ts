@@ -32,6 +32,7 @@ export {
 export { promptOverrides } from "../store/prompt-overrides.ts";
 export { themeStore } from "../store/themes.ts";
 export { readThemeBoot, type ThemeBoot } from "./theme-boot.ts";
+export { currentUiLocale, resolveUiLocale, defaultLocale, htmlLang, isLocale, localeLabel, LOCALES, resolveLocale, type Locale } from "./locale.ts";
 export { isValidSegmentPath } from "../core/prompt-segments.ts";
 // The canonical segment discovery/resolution lives in the agent layer
 // (composition is an agent concern); the barrel re-exports it for the
@@ -48,7 +49,12 @@ export { authStore, AuthStorageError } from "../store/auth.ts";
 export * from "./settings-body.ts";
 export { batchTranscriptionPost } from "./batch-stt.ts";
 export { customSttKeyGet, customSttKeyMutation, clearCustomSttKey } from "./custom-stt-key.ts";
-export { localSttStatusResponse, localSttDownloadResponse, localSttRemoveResponse, transcribeParakeet } from "./local-stt/http.ts";
+export {
+	localSttStatusResponse, localSttDownloadResponse, localSttRemoveResponse,
+	localSttStatusRoute, localSttDownloadRoute, localSttRemoveRoute,
+	localSttFamilyFromRequest, localSttSpec, localSttDeps, localSttUnknownModelResponse,
+	transcribeLocal, transcribeParakeet, transcribeSenseVoice,
+} from "./local-stt/http.ts";
 export { fileAccessConfigurationError } from "./file-access.ts";
 export * from "./turn-liveness.ts";
 export * from "./turn-runs.ts";

@@ -408,6 +408,15 @@ export interface PluginStorage {
 	withWriteScope<T>(write: (scope: PluginWriteScope) => T, options?: { signal?: AbortSignal }): Promise<T>;
 }
 
+/** Host UI language offered to plugin code. `"en"` is always the fallback, so
+ * an older host that omits the optional context fields keeps upstream English. */
+export type PluginLocale = "en" | "zh-CN";
+/** Translate one user-visible plugin string through the host catalog. The key
+ * is the English source text; English returns it unchanged (params still
+ * interpolated). Optional so community plugins keep compiling and older hosts
+ * keep working; built-in plugins fall back to English when it is absent. */
+export type PluginTranslate = (key: string, params?: Record<string, string | number>) => string;
+
 /** Backend activation scope, once per enabled plugin per server, not per window.
  * Trusted Node code must cooperate with cancellation; no forced process isolation. */
 export interface PluginBackendContext {
@@ -421,6 +430,15 @@ export interface PluginBackendContext {
 	/** Aborted when this backend activation ends. Recheck after awaits before
 	 * plugin-owned side effects; abort does not force-stop arbitrary code. */
 	readonly signal: AbortSignal;
+	/** Current host UI locale for user-visible plugin copy, read live from the
+	 * saved language setting (it may change while this activation stays alive).
+	 * Optional: absent on older hosts; treat absence as `"en"`. Never use it to
+	 * change stored data or model instructions (the host localizes those). */
+	readonly locale?: PluginLocale;
+	/** Translate user-visible plugin copy using the host's UI catalog, with the
+	 * active locale bound and `{name}` parameters interpolated. Optional: absent
+	 * on older hosts; built-in plugins then keep their original English. */
+	readonly t?: PluginTranslate;
 	/** Register resource cleanup for deactivation, also supported as activate's
 	 * return value. A cleanup registered after expiry is still invoked. */
 	cleanup(dispose: PluginCleanup): void;
@@ -757,6 +775,13 @@ export interface PluginFrontendContext {
 	/** Aborted when this window's activation ends. Use shorter per-mount signals
 	 * for view widgets and cooperative async work. */
 	readonly signal: AbortSignal;
+	/** Host UI locale captured for this activation for user-visible plugin copy.
+	 * Optional: absent on older hosts; treat absence as `"en"`. */
+	readonly locale?: PluginLocale;
+	/** Translate user-visible plugin copy using the host's UI catalog, with the
+	 * active locale bound and `{name}` parameters interpolated. Optional: absent
+	 * on older hosts; built-in plugins then keep their original English. */
+	readonly t?: PluginTranslate;
 	/** Register sync/async resource cleanup for deactivation; late registrations
 	 * are still invoked. An activation may also return a cleanup function. */
 	cleanup(dispose: PluginCleanup): void;

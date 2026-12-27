@@ -65,6 +65,25 @@ test("settings reports the live engine choice, without exposing credentials or p
 	assert.equal((await (await getSettings()).json()).dictationEngine, "parakeet");
 });
 
+test("the Chinese UI defaults to on-device SenseVoice only without a saved engine or Deepgram key", async () => {
+	fs.writeFileSync(authFile, "{}");
+	writeSettings({ version: 1, general: { language: "zh-CN" }, dictation: { language: "pl" } });
+	const zh = await (await getSettings()).json();
+	assert.equal(zh.dictationEngine, "sensevoice");
+	assert.equal(zh.settings.dictation.engine, undefined, "the default is runtime-only, never persisted");
+	assert.equal(zh.settings.general.language, "zh-CN");
+
+	fs.writeFileSync(authFile, JSON.stringify({ ...fakeKeys, DEEPGRAM_API_KEY: "fake-deepgram" }));
+	assert.equal((await (await getSettings()).json()).dictationEngine, "deepgram", "legacy Deepgram setups win over the local default");
+
+	fs.writeFileSync(authFile, "{}");
+	writeSettings({ version: 1, general: { language: "zh-CN" }, dictation: { engine: "parakeet" } });
+	assert.equal((await (await getSettings()).json()).dictationEngine, "parakeet", "a saved engine always wins");
+
+	writeSettings({ version: 1, general: { language: "en" }, dictation: { language: "pl" } });
+	assert.equal((await (await getSettings()).json()).dictationEngine, null, "English keeps the upstream null");
+});
+
 test("malformed persisted engine cannot fall back to a legacy Deepgram key", async () => {
 	fs.writeFileSync(authFile, JSON.stringify({ ...fakeKeys, DEEPGRAM_API_KEY: "fake-deepgram" }));
 	for (const raw of [
@@ -161,13 +180,77 @@ test("Parakeet receives unchanged PCM and ignores unrelated language/model setti
 	writeSettings({ version: 1, dictation: { ...config, language: "fr", groqModel: "whisper-large-v3" } });
 	const res = await batchTranscriptionPost(recording(config), "parakeet", {
 		fetchFn: never,
-		local: async (audio, signal) => {
+		local: async (audio, signal, family) => {
 			assert.equal(signal.aborted, false);
 			assert.deepEqual(audio, pcm);
+			assert.equal(family, "parakeet");
 			return "offline text";
 		},
 	});
 	assert.deepEqual(await res.json(), { text: "offline text" });
+});
+
+test("SenseVoice runs on the local worker, receives unchanged PCM, and ignores language/model settings", async () => {
+	const config = { ...defaults, engine: "sensevoice" } as const;
+	writeSettings({ version: 1, dictation: { ...config, language: "fr", groqModel: "whisper-large-v3" } });
+	const res = await batchTranscriptionPost(recording(config), "sensevoice", {
+		fetchFn: never,
+		local: async (audio, signal, family) => {
+			assert.equal(signal.aborted, false);
+			assert.deepEqual(audio, pcm);
+			assert.equal(family, "sensevoice");
+			return "本地识别文本";
+		},
+	});
+	assert.equal(res.status, 200);
+	assert.deepEqual(await res.json(), { text: "本地识别文本" });
+});
+
+test("a changed language does not stale a SenseVoice recording; a changed engine still does", async () => {
+	const config = { ...defaults, engine: "sensevoice" } as const;
+	writeSettings({ version: 1, dictation: { ...config, language: "en" } });
+	// Language is irrelevant to SenseVoice: the clip stays valid after a change.
+	writeSettings({ version: 1, dictation: { ...config, language: "pl" } });
+	const res = await batchTranscriptionPost(recording({ ...config, language: "pl" }), "sensevoice", {
+		fetchFn: never,
+		local: async () => "still current",
+	});
+	assert.equal(res.status, 200);
+	// A different saved engine is a real routing change.
+	writeSettings({ version: 1, dictation: { ...defaults, engine: "openai", language: "en" } });
+	assert.equal((await batchTranscriptionPost(recording({ ...config, language: "en" }), "sensevoice", deps())).status, 409);
+});
+
+test("local transcription failures are reported as a bounded generic error, never upstream details", async () => {
+	const config = { ...defaults, engine: "sensevoice" } as const;
+	writeSettings({ version: 1, dictation: config });
+	const res = await batchTranscriptionPost(recording(config), "sensevoice", {
+		fetchFn: never,
+		local: async () => { throw new Error("private local model path /secret"); },
+	});
+	assert.equal(res.status, 502);
+	assert.deepEqual(await res.json(), { message: "Transcription could not be completed. Check your dictation provider settings and try again." });
+});
+
+test("the unsaved Chinese SenseVoice default is accepted, and changing the effective selection stales the clip", async () => {
+	fs.writeFileSync(authFile, "{}");
+	writeSettings({ version: 1, general: { language: "zh-CN" }, dictation: { language: "en" } });
+	const config = { ...defaults, engine: "sensevoice" } as const;
+	const local = async (_audio: Uint8Array, _signal: AbortSignal, family: string) => { assert.equal(family, "sensevoice"); return "默认本地识别"; };
+	// No engine was saved: the runtime default (SenseVoice) is what the recorder used.
+	const first = await batchTranscriptionPost(recording(config), "sensevoice", { fetchFn: never, local });
+	assert.equal(first.status, 200);
+	assert.deepEqual(await first.json(), { text: "默认本地识别" });
+
+	// Adding a legacy Deepgram key changes the effective selection mid-recording.
+	fs.writeFileSync(authFile, JSON.stringify({ ...fakeKeys, DEEPGRAM_API_KEY: "fake-deepgram" }));
+	assert.equal((await batchTranscriptionPost(recording(config), "sensevoice", deps())).status, 409);
+
+	// Saving the same engine explicitly (after removing the key) is still current.
+	fs.writeFileSync(authFile, "{}");
+	writeSettings({ version: 1, general: { language: "zh-CN" }, dictation: { engine: "sensevoice", language: "en" } });
+	const saved = await batchTranscriptionPost(recording(config), "sensevoice", { fetchFn: never, local });
+	assert.equal(saved.status, 200);
 });
 
 test("reject mismatched engine, malformed settings, changed relevant config, and unsupported engine before transport", async () => {

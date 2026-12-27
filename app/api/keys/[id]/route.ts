@@ -18,47 +18,48 @@
  * An unreadable or corrupt auth.json fails both methods with a 500 and
  * leaves the file untouched (issue #523): no write starts from {}.
  */
-import { AuthStorageError, isWritableAuthKey, deleteKey, saveKey } from "@/src/server";
+import { AuthStorageError, currentUiLocale, isWritableAuthKey, deleteKey, saveKey } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export const dynamic = "force-dynamic";
-
-const STORAGE_ERROR = "Authorization storage is unavailable. No changes were saved.";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function PUT(req: Request, { params }: Params) {
 	const { id } = await params;
+	const locale = currentUiLocale();
 	if (!isWritableAuthKey(id)) {
-		return Response.json({ error: `unknown key "${id}"` }, { status: 404 });
+		return Response.json({ error: translate(locale, "unknown key \"{id}\"", { id }) }, { status: 404 });
 	}
 	let body: unknown;
 	try {
 		body = await req.json();
 	} catch {
-		return Response.json({ error: "body must be JSON" }, { status: 400 });
+		return Response.json({ error: translate(locale, "body must be JSON") }, { status: 400 });
 	}
 	if (!body || typeof body !== "object" || Array.isArray(body) || typeof (body as { value?: unknown }).value !== "string") {
-		return Response.json({ error: "body must be {value: string}" }, { status: 400 });
+		return Response.json({ error: translate(locale, "body must be {value: string}") }, { status: 400 });
 	}
 	try {
-		const result = saveKey(id, (body as { value: string }).value);
+		const result = saveKey(id, (body as { value: string }).value, locale);
 		if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
 		return Response.json({ status: result.status });
 	} catch (error) {
 		if (!(error instanceof AuthStorageError)) throw error;
-		return Response.json({ error: STORAGE_ERROR }, { status: 500 });
+		return Response.json({ error: translate(locale, "Authorization storage is unavailable. No changes were saved.") }, { status: 500 });
 	}
 }
 
 export async function DELETE(_req: Request, { params }: Params) {
 	const { id } = await params;
+	const locale = currentUiLocale();
 	if (!isWritableAuthKey(id)) {
-		return Response.json({ error: `unknown key "${id}"` }, { status: 404 });
+		return Response.json({ error: translate(locale, "unknown key \"{id}\"", { id }) }, { status: 404 });
 	}
 	try {
-		return Response.json({ status: deleteKey(id) });
+		return Response.json({ status: deleteKey(id, locale) });
 	} catch (error) {
 		if (!(error instanceof AuthStorageError)) throw error;
-		return Response.json({ error: STORAGE_ERROR }, { status: 500 });
+		return Response.json({ error: translate(locale, "Authorization storage is unavailable. No changes were saved.") }, { status: 500 });
 	}
 }

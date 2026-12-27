@@ -7,6 +7,7 @@ import { catchZoom, questionWrap, referenceBounds, viewOrigin, wheelZoom, zoomAt
 import { paintSegment, paintStroke, paintStrokes, strokeBounds, visibleStrokes, visibleUnderEraser, type Point, type Stroke } from "./strokes.ts";
 import type { PublishReason, SessionSheet, Sheets } from "./state.ts";
 import { appPalette } from "./theme.ts";
+import { translator } from "./i18n.ts";
 
 export interface MountedSheet {
   flush(): void;
@@ -22,20 +23,21 @@ export interface MountedSheet {
 }
 export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, sheets: Sheets, state: SessionSheet,
   input: PluginSessionViewInput, signal: AbortSignal): MountedSheet {
+  const t = translator(ctx);
   const root = document.createElement("div"); root.className = "drawing-pad-root";
   const toolbar = document.createElement("div"); toolbar.className = "drawing-pad-tools";
   toolbar.setAttribute("role", "group");
   const viewport = document.createElement("div"); viewport.className = "drawing-pad-viewport";
   viewport.tabIndex = -1; viewport.dataset.pluginInitialFocus = "";
-  viewport.setAttribute("role", "group"); viewport.setAttribute("aria-label", "Drawing sheet");
+  viewport.setAttribute("role", "group"); viewport.setAttribute("aria-label", t("Drawing sheet"));
   const paper = document.createElement("div"); paper.className = "drawing-pad-paper";
-  const background = document.createElement("img"); background.alt = "Frozen question reference";
+  const background = document.createElement("img"); background.alt = t("Frozen question reference");
   background.className = "drawing-pad-background"; background.draggable = false;
   const canvas = document.createElement("canvas"); canvas.className = "drawing-pad-ink";
-  canvas.setAttribute("aria-label", "Draw with a mouse or pen; pan with Hand or a right mouse drag");
+  canvas.setAttribute("aria-label", t("Draw with a mouse or pen; pan with Hand or a right mouse drag"));
   const status = document.createElement("div"); status.className = "drawing-pad-status"; status.setAttribute("role", "status");
   const zoomControls = document.createElement("div"); zoomControls.className = "drawing-pad-zoom";
-  zoomControls.setAttribute("role", "group"); zoomControls.setAttribute("aria-label", "Zoom");
+  zoomControls.setAttribute("role", "group"); zoomControls.setAttribute("aria-label", t("Zoom"));
   paper.append(background, canvas); viewport.append(paper, status); root.append(toolbar, viewport, zoomControls); container.append(root);
   const buttons: PluginWidgetHandle<PluginButtonProps>[] = [];
   let disposed = false, active: Stroke | undefined, activeDraftId: number | undefined;
@@ -61,7 +63,7 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
   let ink: CanvasRenderingContext2D | undefined;
   const inkContext = () => {
     ink ??= canvas.getContext("2d", { willReadFrequently: true }) ?? undefined;
-    if (!ink) throw new Error("Could not create the drawing canvas.");
+    if (!ink) throw new Error(t("Could not create the drawing canvas."));
     return ink;
   };
   let view: { width: number; height: number; pixelRatio: number; origin: { x: number; y: number }; zoom: number } | undefined;
@@ -80,9 +82,9 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
       ...(icon ? { icon, iconOnly: true } : {}) }, { signal });
     targets.set(handle, target); buttons.push(handle); return handle;
   };
-  const pen = toolButton("Pen", () => sheets.setTool(state, "pen"), PEN);
-  const eraser = toolButton("Eraser", () => sheets.setTool(state, "eraser"), ERASER);
-  const hand = toolButton("Hand", () => sheets.setTool(state, "hand"), HAND);
+  const pen = toolButton(t("Pen"), () => sheets.setTool(state, "pen"), PEN);
+  const eraser = toolButton(t("Eraser"), () => sheets.setTool(state, "eraser"), ERASER);
+  const hand = toolButton(t("Hand"), () => sheets.setTool(state, "hand"), HAND);
   const commitHistory = (strokes: Stroke[]) => sheets.update(state, strokes);
   const editable = () => !disposed && !signal.aborted && !!state.draft && pointerId === undefined;
   const canUseEditingShortcuts = () => {
@@ -111,14 +113,14 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
     const rect = canvas.getBoundingClientRect();
     held = 0; zoomTo(target(), fromOrigin(rect.left + rect.width / 2, rect.top + rect.height / 2));
   };
-  const undo = toolButton("Undo", undoHistory, UNDO);
-  const clear = toolButton("Clear", () => { if (canClear()) sheets.clear(state); });
+  const undo = toolButton(t("Undo"), undoHistory, UNDO);
+  const clear = toolButton(t("Clear"), () => { if (canClear()) sheets.clear(state); });
   const zoomLimit = (step: number) => !state.draft || (step < 0 ? state.zoom >= ZOOM_STEPS.at(-1)! : state.zoom <= ZOOM_STEPS[0]);
   const zoomOut = zoomFromMiddle(() => zoomStep(state.zoom, 1)), zoomIn = zoomFromMiddle(() => zoomStep(state.zoom, -1));
   const resetZoom = zoomFromMiddle(() => 1);
-  const outButton = toolButton("Zoom out", zoomOut, MINUS, zoomControls);
-  const levelButton = toolButton("100%", resetZoom, undefined, zoomControls, "Reset zoom to 100%");
-  const inButton = toolButton("Zoom in", zoomIn, PLUS, zoomControls);
+  const outButton = toolButton(t("Zoom out"), zoomOut, MINUS, zoomControls);
+  const levelButton = toolButton("100%", resetZoom, undefined, zoomControls, t("Reset zoom to 100%"));
+  const inButton = toolButton(t("Zoom in"), zoomIn, PLUS, zoomControls);
   const sent = new Map<PluginWidgetHandle<PluginButtonProps>, Partial<PluginButtonProps>>();
   const setButton = (handle: PluginWidgetHandle<PluginButtonProps>,
     props: Partial<Pick<PluginButtonProps, "variant" | "disabled" | "label" | "title">>) => {
@@ -140,7 +142,7 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
   const renderChrome = () => {
     if (disposed) return;
     const draft = state.draft;
-    toolbar.setAttribute("aria-label", `Drawing tools. ${{ pen: "Pen", eraser: "Eraser", hand: "Hand" }[state.tool]} selected.`);
+    toolbar.setAttribute("aria-label", t("Drawing tools. {tool} selected.", { tool: t({ pen: "Pen", eraser: "Eraser", hand: "Hand" }[state.tool]) }));
     setButton(pen, { variant: state.tool === "pen" ? "secondary" : "outline", disabled: !draft });
     setButton(eraser, { variant: state.tool === "eraser" ? "secondary" : "outline", disabled: !draft });
     setButton(hand, { variant: state.tool === "hand" ? "secondary" : "outline", disabled: !draft });
@@ -151,7 +153,7 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
     const error = (!draft || questionMissing()) && failed?.key === renderKey() ? failed.message : undefined;
     status.hidden = draft ? !questionMissing() : !opening;
     status.setAttribute("role", error ? "alert" : "status");
-    status.textContent = error ?? (!draft ? "Preparing drawing sheet…" : questionMissing() ? "Preparing the question…" : "");
+    status.textContent = error ?? (!draft ? t("Preparing drawing sheet…") : questionMissing() ? t("Preparing the question…") : "");
     paper.hidden = !draft;
   };
   const layout = (): boolean => {
@@ -372,7 +374,7 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
         if (!visible()) return;
         const draft = state.draft;
         if (!draft) {
-          const content = referenceFor(input);
+          const content = referenceFor(input, t);
           sheets.create(state, { background: "", backgroundColor: getComputedStyle(root).backgroundColor, width: 0, height: 0,
             pixelRatio: Math.min(window.devicePixelRatio || 1, 2), reference: content, question: content && questionOccurrence(input),
             palette: appPalette().key });
@@ -386,14 +388,14 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
         root.append(reference);
         referenceMount = mountReference(reference, ctx, draft.reference, captureSignal);
         const picture = await captureBackground(reference, referenceMount.slots, viewport.clientWidth, viewport.clientHeight,
-          draft.backgroundColor, captureSignal);
+          draft.backgroundColor, captureSignal, undefined, t);
         if (!visible() || captureSignal.aborted || draft.palette !== appPalette().key) return;
         // Never swap a shown question under ink drawn meanwhile.
         if (state.draft?.background && (active || state.draft.strokes.length)) return;
         sheets.setQuestion(state, draft.id, draft.palette, { ...picture, wrap });
       } catch (error) {
         if (!captureSignal.aborted && visible()) {
-          failed = { key: key ?? renderKey(), message: `Could not prepare the question. ${error instanceof Error ? error.message : ""} Turn Show question off and on to try again.` };
+          failed = { key: key ?? renderKey(), message: t("Could not prepare the question. {detail} Turn Show question off and on to try again.", { detail: error instanceof Error ? error.message : "" }) };
           renderChrome();
         }
       } finally {

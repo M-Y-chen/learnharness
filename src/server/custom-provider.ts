@@ -13,6 +13,8 @@ import { CustomBodyLimitError, readBoundedJson } from "./custom-provider-body.ts
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { customBindingMatches } from "../core/custom-provider-auth.ts";
 import { customAuthState, customKeyAuthorized } from "./custom-provider-auth.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate, translateKnown } from "../../lib/i18n/translate.ts";
 import {
 	CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW,
 	CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
@@ -126,9 +128,9 @@ export type DiscoverResult =
 /** Probe GET {baseUrl}/models for model ids. Scheme validated (http/https
  *  only); keyless endpoints answer without a bearer. Non-2xx or unparseable
  *  body → honest error, never a silent empty list. */
-export async function discoverModels(baseUrl: string, apiKey?: string): Promise<DiscoverResult> {
+export async function discoverModels(baseUrl: string, apiKey?: string, locale: Locale = "en"): Promise<DiscoverResult> {
 	const base = normalizeBaseUrl(baseUrl);
-	if (!base) return { ok: false, error: "Base URL must be a valid http(s) URL" };
+	if (!base) return { ok: false, error: translate(locale, "Base URL must be a valid http(s) URL") };
 	const key = apiKey?.trim();
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 15_000);
@@ -140,15 +142,15 @@ export async function discoverModels(baseUrl: string, apiKey?: string): Promise<
 		});
 		if (res.status >= 300 && res.status < 400) {
 			await res.body?.cancel();
-			return { ok: false, error: "Discovery redirects are not allowed", fatal: true };
+			return { ok: false, error: translate(locale, "Discovery redirects are not allowed"), fatal: true };
 		}
-		if (!res.ok) { await res.body?.cancel(); return { ok: false, error: `Endpoint returned HTTP ${res.status}`, status: res.status }; }
+		if (!res.ok) { await res.body?.cancel(); return { ok: false, error: translate(locale, "Endpoint returned HTTP {status}", { status: res.status }), status: res.status }; }
 		const body = await readBoundedJson(res, 8 * 1024 * 1024);
 		const list = extractModels(body);
-		if (list === null) return { ok: false, error: "Endpoint response was not a model list" };
+		if (list === null) return { ok: false, error: translate(locale, "Endpoint response was not a model list") };
 		return { ok: true, models: list };
 	} catch (err) {
-		return { ok: false, error: err instanceof CustomBodyLimitError ? err.message : controller.signal.aborted ? "Endpoint timed out" : "Discovery request failed", fatal: err instanceof CustomBodyLimitError };
+		return { ok: false, error: err instanceof CustomBodyLimitError ? translateKnown(locale, err.message) : controller.signal.aborted ? translate(locale, "Endpoint timed out") : translate(locale, "Discovery request failed"), fatal: err instanceof CustomBodyLimitError };
 	} finally {
 		clearTimeout(timer);
 	}

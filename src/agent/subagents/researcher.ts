@@ -4,6 +4,7 @@ import { createWebTools } from "../tools/web.ts";
 import { createPdfReadTools } from "../tools/pdf-read.ts";
 import type { SearchProvider } from "../../core/search.ts";
 import type { PiEngine } from "../models.ts";
+import { withLanguagePolicy } from "../../../lib/i18n/language-policy.ts";
 import { runSubagent } from "./pi-run.ts";
 
 /**
@@ -99,7 +100,7 @@ export async function runResearcherAgent(prompt: string, opts: ResearcherRunOpti
 		role: "researcher",
 		prompt,
 		engine: opts.engine,
-		systemPrompt: INSTRUCTIONS,
+		systemPrompt: withLanguagePolicy(INSTRUCTIONS),
 		abortSignal: opts.abortSignal,
 		onUsage: opts.onUsage,
 		onToolStart: opts.onToolStart,

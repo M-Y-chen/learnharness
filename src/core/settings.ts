@@ -350,6 +350,10 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
 export interface GeneralSettings {
 	/** Automatic startup/24h update checks (default ON). Manual checks bypass this. */
 	autoUpdate?: boolean;
+	/** UI chrome and AI output language for this localized fork. Absent = the
+	 *  build/run default (zh-CN in production; English in NODE_ENV=test and
+	 *  when LH_DEFAULT_LOCALE=en). The locale resolver lives in lib/i18n. */
+	language?: "en" | "zh-CN";
 }
 
 /** One app-wide dictation preference, shared by every composer. */
@@ -590,7 +594,7 @@ export interface UserSettings {
 export interface FactorySettings {
 	version: number;
 	agent: Required<Pick<AgentSettings, "workerRequestConcurrency">>;
-	general: Required<GeneralSettings>;
+	general: Required<Pick<GeneralSettings, "autoUpdate">>;
 	dictation: Required<DictationSettings>;
 	appearance: {
 		theme: string;
@@ -672,6 +676,7 @@ function sanitizeGeneral(raw: Record<string, unknown>): GeneralSettings {
 	const out: GeneralSettings = {};
 	const autoUpdate = boolOrDrop(raw.autoUpdate);
 	if (autoUpdate !== undefined) out.autoUpdate = autoUpdate;
+	if (raw.language === "en" || raw.language === "zh-CN") out.language = raw.language;
 	return out;
 }
 

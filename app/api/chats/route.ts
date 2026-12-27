@@ -1,6 +1,7 @@
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { isPluginSessionKindId, newGraphContextMessage, type ChatListItem, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, createBoundPluginSession, createChat, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
+import { compactionInFlight, createBoundPluginSession, createChat, currentUiLocale, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 /** The session picker's list: record-derived summaries (phase, pending
  *  question) + live liveness — a running turn marks the session busy
@@ -19,15 +20,16 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+	const locale = currentUiLocale();
 	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown } | null;
-	if (body === null) return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+	if (body === null) return Response.json({ error: translate(locale, "Invalid JSON body") }, { status: 400 });
 	const title = typeof body.title === "string" ? body.title : "";
 	// Practice sessions (owner, 2026-10-04): kind "practice" marks the
 	// record — the practice agent + its tools from turn 1, no extraction.
 	// Session kinds (stage B): absent/"teach" → teach, "practice", or an
 	// ACTIVE plugin session kind's full id; anything else is refused.
-	const sessionUnavailable = () => Response.json({ error: "Unknown or unavailable session kind", code: "session-kind-unavailable" }, { status: 400 });
-	const chatTitle = titleFromPrompt(title || "Untitled session");
+	const sessionUnavailable = () => Response.json({ error: translate(locale, "Unknown or unavailable session kind"), code: "session-kind-unavailable" }, { status: 400 });
+	const chatTitle = titleFromPrompt(title || translate(locale, "Untitled session"));
 	let chat;
 	if (body.kind === undefined || body.kind === "teach" || body.kind === "practice") {
 		chat = createChat(chatTitle, body.kind === "practice" ? "practice" : undefined);

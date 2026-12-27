@@ -9,7 +9,8 @@
  *   PUT → 200 {positions: {...}} with whatever survived sanitizing
  *         (empty object = nothing written).
  */
-import { commitPositions } from "@/src/server";
+import { commitPositions, currentUiLocale } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export async function PUT(request: Request) {
 	try {
 		body = await request.json();
 	} catch {
-		return Response.json({ error: "invalid JSON body" }, { status: 400 });
+		return Response.json({ error: translate(currentUiLocale(), "invalid JSON body") }, { status: 400 });
 	}
 	return Response.json({ positions: commitPositions(body) });
 }

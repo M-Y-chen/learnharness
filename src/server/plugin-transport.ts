@@ -1,6 +1,8 @@
 import { isPluginHostError } from "./plugin-host.ts";
 import { apiRequestRefusal } from "./desktop-access.ts";
 import type { PluginFrontendContext, PluginInfo } from "../core/plugins.ts";
+import { translate, translateKnown } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 /** Thin HTTP adapter, separately injectable so its tests never boot plugins. */
 export interface PluginTransportHost {
@@ -20,8 +22,8 @@ class InputError extends Error {}
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 async function objectBody(request: Request): Promise<Record<string, unknown>> {
 	let body: unknown;
-	try { body = await request.json(); } catch { throw new InputError("Expected a JSON object"); }
-	if (!body || typeof body !== "object" || Array.isArray(body)) throw new InputError("Expected a JSON object");
+	try { body = await request.json(); } catch { throw new InputError(translate(currentUiLocale(), "Expected a JSON object")); }
+	if (!body || typeof body !== "object" || Array.isArray(body)) throw new InputError(translate(currentUiLocale(), "Expected a JSON object"));
 	return body as Record<string, unknown>;
 }
 export function createPluginTransport(deps: { getHost(): Promise<PluginTransportHost>; directory: string }) {
@@ -29,7 +31,7 @@ export function createPluginTransport(deps: { getHost(): Promise<PluginTransport
 		try { return await handle(); }
 		catch (error) {
 			const status = error instanceof InputError ? 400 : isPluginHostError(error) ? error.status : 500;
-			return json({ error: error instanceof Error || isPluginHostError(error) ? error.message : "Plugin request failed" }, status);
+			return json({ error: error instanceof Error || isPluginHostError(error) ? translateKnown(currentUiLocale(), error.message) : translate(currentUiLocale(), "Plugin request failed") }, status);
 		}
 	};
 	const catalog = (host: PluginTransportHost) => ({ plugins: host.list(), directory: deps.directory, conflicts: host.conflicts(), ...(host.communityEnabled ? { communityEnabled: host.communityEnabled(), communityModeError: host.communityModeError?.(), catalogUninstallableIds: host.catalogUninstallableIds?.() ?? [] } : {}) });
@@ -37,29 +39,29 @@ export function createPluginTransport(deps: { getHost(): Promise<PluginTransport
 		list: () => guarded(async () => json(catalog(await deps.getHost()))),
 		refresh: (request: Request) => guarded(async () => {
 			const body = await objectBody(request);
-			if (body.action !== "refresh") throw new InputError("Expected action: refresh");
+			if (body.action !== "refresh") throw new InputError(translate(currentUiLocale(), "Expected action: refresh"));
 			const host = await deps.getHost();
 			await host.refresh();
 			return json(catalog(host));
 		}),
 		setCommunityEnabled: (request: Request) => guarded(async () => {
 			const body = await objectBody(request);
-			if (typeof body.enabled !== "boolean") throw new InputError("enabled must be a boolean");
+			if (typeof body.enabled !== "boolean") throw new InputError(translate(currentUiLocale(), "enabled must be a boolean"));
 			const host = await deps.getHost();
-			if (!host.setCommunityEnabled) return json({ error: "Community plugin mode unavailable" }, 503);
+			if (!host.setCommunityEnabled) return json({ error: translate(currentUiLocale(), "Community plugin mode unavailable") }, 503);
 			await host.setCommunityEnabled(body.enabled, { background: true });
 			return json(catalog(host));
 		}),
 		setEnabled: (id: string, request: Request) => guarded(async () => {
 			const body = await objectBody(request);
-			if (typeof body.enabled !== "boolean") throw new InputError("enabled must be a boolean");
+			if (typeof body.enabled !== "boolean") throw new InputError(translate(currentUiLocale(), "enabled must be a boolean"));
 			const host = await deps.getHost();
 			await host.setEnabled(id, body.enabled, { background: true });
 			return json(catalog(host));
 		}),
 		call: (id: string, request: Request) => guarded(async () => {
 			const body = await objectBody(request);
-			if (typeof body.operation !== "string" || !body.operation.trim()) throw new InputError("operation must be a nonempty string");
+			if (typeof body.operation !== "string" || !body.operation.trim()) throw new InputError(translate(currentUiLocale(), "operation must be a nonempty string"));
 			const host = await deps.getHost();
 			return json({ result: (await host.call(id, body.operation, body.input)) ?? null });
 		}),

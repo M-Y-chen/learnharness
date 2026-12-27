@@ -72,7 +72,7 @@ async function fixture(pathname: string, component: React.ReactNode, messages = 
 		fetch: async (input, init) => {
 			const url = String(input);
 			if (url === "/api/settings") return Response.json({ settings: { version: 1, dictation: { engine: "parakeet" } }, dictationEngine: "parakeet" });
-			if (url === "/api/stt/local") return Response.json({ model: { state: "ready" } });
+			if (url === "/api/stt/local" || url.startsWith("/api/stt/local?")) return Response.json({ model: { state: "ready" } });
 			if (url === "/api/stt/transcribe/parakeet") { uploads++; return new Promise<Response>(resolve => { rejectClip = resolve; }); }
 			if (init?.method === "POST") { posts++; return Response.json({ message: "Unexpected POST" }, { status: 500 }); }
 			if (url === "/api/models") return Response.json({ providers: [], models: [], slots: {} });

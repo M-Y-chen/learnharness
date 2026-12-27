@@ -1,0 +1,6 @@
+{
+  "Unknown speech model.": "未知的语音模型。",
+  "Download the SenseVoice speech model": "请先下载 SenseVoice 语音模型",
+  "Supports Chinese, English, Cantonese, Japanese, and Korean. Audio is processed on the machine running LearnHarness, without a cloud transcription service.": "支持中文、英文、粤语、日语和韩语。音频在运行 LearnHarness 的机器上处理，不使用云端转写服务。",
+  "Detected automatically": "自动识别"
+}

@@ -35,6 +35,7 @@ import { PATHS } from "../../config.ts";
 import { sideAnchorContext, sideChatLessonHandoff, sideQuestionText, type SideModelTurn } from "../core/side-chat.ts";
 import type { PiEngine } from "./models.ts";
 import { readPromptOverride } from "./prompt-segments.ts";
+import { withLanguagePolicy } from "../../lib/i18n/language-policy.ts";
 
 const PROMPTS_DIR = path.join(PATHS.root, "src", "agent", "prompts");
 const SIDE_BASE = path.join(PROMPTS_DIR, "side-chat", "00-base.md");
@@ -59,10 +60,10 @@ export function composeSideChatInstructions(switches: Record<string, boolean> = 
 		segments.push(override ?? readSource(path.join(PROMPTS_DIR, ...key.split("/"))));
 	}
 	segments.push(readSource(SIDE_STYLE));
-	return segments
+	return withLanguagePolicy(segments
 		.map((s) => s.trim())
 		.filter(Boolean)
-		.join("\n\n---\n\n");
+		.join("\n\n---\n\n"));
 }
 
 export interface SideAnswerResult {

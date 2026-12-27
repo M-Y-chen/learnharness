@@ -16,7 +16,6 @@ import { useInteractionLayers, useOptionalInteractionLayers } from "./interactio
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { SidebarToggle, SidebarToggleSpacer } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
-import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { Composer } from "@/components/composer";
 import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
@@ -25,6 +24,7 @@ import { MenuShell } from "@/components/menu-shell";
 import { PluginMountPoint, usePlugins } from "@/components/plugins";
 import { SessionKindIcon } from "@/components/session-kind-icon";
 import { GRAPH_RECORD_ID, kindCatalog, kindsForRecord, type HomeRecord } from "@/components/session-kind-catalog";
+import { useLocale, useT } from "@/lib/i18n/react.tsx";
 
 /** Home's shown record, persisted client-side (stage C, owner C2). */
 const HOME_RECORD_KEY = "lh:home-record";
@@ -51,6 +51,7 @@ function RecordSwitcherLabel({ label }: { label: string }) {
  * record view exists besides the graph — never a one-entry dropdown.
  */
 function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRecord[]; current: HomeRecord; onPick: (id: string) => void }) {
+	const t = useT();
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const interactions = useInteractionLayers();
@@ -72,11 +73,11 @@ function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRe
 			data-testid="home-record-switcher"
 			aria-controls={open ? "home-record-options" : undefined}
 			aria-expanded={open}
-			aria-label={`Shown record: ${current.label}`}
+			aria-label={t("Shown record: {label}", { label: current.id === GRAPH_RECORD_ID ? t("Knowledge graph") : current.label })}
 			onClick={() => setOpen((value) => !value)}
 			className={`${RECORD_TRIGGER} lh-no-drag bg-background/80 text-muted-foreground transition-colors hover:text-foreground`}
 		>
-			<RecordSwitcherLabel label={current.label} />
+			<RecordSwitcherLabel label={current.id === GRAPH_RECORD_ID ? t("Knowledge graph") : current.label} />
 		</button>
 		{open && <MenuShell
 			anchorRef={triggerRef}
@@ -86,7 +87,7 @@ function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRe
 			onClose={(reason) => { setOpen(false); if (reason === "escape") triggerRef.current?.focus(); return "closed"; }}
 			menuClass="flex w-56 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 		>
-			<div id="home-record-options" role="group" aria-label="Shown record" className="contents">
+			<div id="home-record-options" role="group" aria-label={t("Shown record")} className="contents">
 			{records.map((record) => (
 				<button
 					key={record.id}
@@ -96,7 +97,7 @@ function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRe
 					onClick={() => { onPick(record.id); setOpen(false); triggerRef.current?.focus(); }}
 					className={"flex items-center rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-accent " + (record.id === current.id ? "bg-accent text-foreground" : "text-foreground")}
 				>
-					<span className="min-w-0 truncate">{record.label}</span>
+					<span className="min-w-0 truncate">{record.id === GRAPH_RECORD_ID ? t("Knowledge graph") : record.label}</span>
 				</button>
 			))}
 			</div>
@@ -122,6 +123,8 @@ export function Home({
 	 * changing the setting applies on the next visit home. */
 	rendering?: boolean;
 }) {
+	const t = useT();
+	const locale = useLocale();
 	const controller = useOptionalInteractionLayers();
 	const router = useRouter();
 	const pathname = usePathname();
@@ -149,8 +152,8 @@ export function Home({
 	const dictation = useDictation({
 		// Ref-first: the join reads the mirror so the send resuming after
 		// `await finish()` sees the dictated tail.
-		append: (t) => {
-			const v = joinDictation(topicRef.current, t);
+		append: (chunk) => {
+			const v = joinDictation(topicRef.current, chunk);
 			topicRef.current = v;
 			setTopic(v);
 		},
@@ -192,7 +195,7 @@ export function Home({
 	 * that disappears falls back to the graph (kept in storage for when its
 	 * plugin returns). The mode switch lists the kinds writing into it. */
 	const { snapshot } = usePlugins();
-	const kindsCatalog = useMemo(() => kindCatalog(snapshot), [snapshot]);
+	const kindsCatalog = useMemo(() => kindCatalog(snapshot, locale), [snapshot, locale]);
 	// The saved Home choice is browser-local. Defer only the record body and
 	// composer on a hard load; a client-only navigation reads it immediately.
 	const [readInitialRecord] = useState(() => {
@@ -239,9 +242,9 @@ export function Home({
 	};
 	const begin = async (captureImages?: CaptureClipboardSubmission) => {
 		if (startingRef.current || recordPending || kinds.length === 0) return;
-		const t = topicRef.current.trim();
+		const draft = topicRef.current.trim();
 		const files = captureImages?.().files ?? [];
-		if (!t && !files.length) return;
+		if (!draft && !files.length) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
 		// stays in the textarea; the learner sends it after Save).
 		if (!configured) {
@@ -277,7 +280,7 @@ export function Home({
 			// Picks are graph-only (stage C, C2): a plugin record's
 			// sessions start from the learner's words alone.
 			const target = await starterRef.current.start({
-				title: t,
+				title: draft,
 				...(mode !== "teach" ? { kind: mode } : {}),
 				...(onGraph && practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
@@ -374,12 +377,12 @@ export function Home({
 									onClick={() => setSetupOpen(true)}
 									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 								>
-									Set up your models
+									{t("Set up your models")}
 								</button>
 							)
 						)}
 					/>
-					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{t("Couldn’t open the session. Your message is still here. Try sending again.")}</p>}
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
 						<Composer
 							inputRef={topicInputRef}
@@ -393,9 +396,9 @@ export function Home({
 							busy={false}
 							starting={busy}
 							canSend={!!topic.trim() || dictation.active}
-							sendLabel="Start session"
+							sendLabel={t("Start session")}
 							onEscape={dictation.active ? dictation.cancel : undefined}
-							placeholder={shape === "free" ? "Ask anything…" : practiceShaped ? "What do you want to practice?" : "What do you want to learn?"}
+							placeholder={shape === "free" ? t("Ask anything…") : practiceShaped ? t("What do you want to practice?") : t("What do you want to learn?")}
 							autoFocus
 						/>
 					</div>
@@ -424,7 +427,7 @@ export function Home({
 									>
 										{kind.id === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" />
 											: kind.icon ? <SessionKindIcon icon={kind.icon} className="size-3" /> : null}
-										<span className="min-w-0 truncate">{kind.label}</span>
+										<span className="min-w-0 truncate">{kind.id === "teach" ? t("Teach") : kind.id === "practice" ? t("Practice") : kind.label}</span>
 									</button>
 								))}
 							</div>
@@ -441,7 +444,7 @@ export function Home({
 					{/* The switcher paints in host chrome. Reserve the same width
 					    here so the graph's filter remains in its own body layer. */}
 					{homeRecords.length > 1 && <div aria-hidden="true" className={`${RECORD_SLOT} invisible`}>
-						<div className={RECORD_TRIGGER}><RecordSwitcherLabel label={record.label} /></div>
+						<div className={RECORD_TRIGGER}><RecordSwitcherLabel label={record.id === GRAPH_RECORD_ID ? t("Knowledge graph") : record.label} /></div>
 					</div>}
 					<div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto empty:hidden" />
 				</div>

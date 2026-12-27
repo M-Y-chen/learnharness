@@ -8,6 +8,8 @@ import {
 	applyOrganizationAction, parseOrganizationAction, placeImportedSource, placementOf,
 	type SourceDirectory, type SourceEntry,
 } from "../core/source-organization.ts";
+import { currentUiLocale } from "./locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
 
 export class SourceOrganizationInputError extends Error {}
 
@@ -31,14 +33,15 @@ export function createSourceDirectory(deps: { chatStore: ChatStore; graphStore: 
 		return { organization, sources: [...entries.values()] };
 	}
 	function change(raw: unknown): SourceDirectory & { createdFolderId?: string } {
+		const locale = currentUiLocale();
 		let action;
 		let createdFolderId: string | undefined;
-		try { action = parseOrganizationAction(raw); }
+		try { action = parseOrganizationAction(raw, locale); }
 		catch (error) { throw new SourceOrganizationInputError((error as Error).message); }
 		const directory = read();
 		if (action.action === "rename-source") {
 			const entry = directory.sources.find((s) => s.id === action.id);
-			if (!entry || entry.kind === "missing") throw new SourceOrganizationInputError("Source no longer exists.");
+			if (!entry || entry.kind === "missing") throw new SourceOrganizationInputError(translate(locale, "Source no longer exists."));
 			if (entry.kind === "chat") deps.chatStore.renameChat(entry.id, action.name);
 			else {
 				const state = directory.organization;
@@ -48,7 +51,7 @@ export function createSourceDirectory(deps: { chatStore: ChatStore; graphStore: 
 		} else {
 			let next;
 			const fresh = freshFolder();
-			try { next = applyOrganizationAction(directory.organization, action, new Set(directory.sources.map((s) => s.id)), fresh); }
+			try { next = applyOrganizationAction(directory.organization, action, new Set(directory.sources.map((s) => s.id)), fresh, locale); }
 			catch (error) { throw new SourceOrganizationInputError((error as Error).message); }
 			requireFolderScopesUnchanged({ ...directory, organization: next });
 			deps.sourceOrganizationStore.write(next);
@@ -86,13 +89,14 @@ export const sourceDirectory = createSourceDirectory(stores);
 /** Bound actual JSON bytes as well as declared size; never buffer an unbounded
  * operation body. A cancelled tee must not delay the refusal. */
 export async function readOrganizationAction(request: Request): Promise<unknown> {
+	const locale = currentUiLocale();
 	const limit = 64 * 1024;
 	if (Number(request.headers.get("content-length")) > limit) {
 		void request.body?.cancel().catch(() => undefined);
-		throw new SourceOrganizationInputError("Source organization request is too large.");
+		throw new SourceOrganizationInputError(translate(locale, "Source organization request is too large."));
 	}
 	const reader = request.body?.getReader();
-	if (!reader) throw new SourceOrganizationInputError("Missing source organization action.");
+	if (!reader) throw new SourceOrganizationInputError(translate(locale, "Missing source organization action."));
 	const chunks: Uint8Array[] = [];
 	let total = 0;
 	try {
@@ -100,7 +104,7 @@ export async function readOrganizationAction(request: Request): Promise<unknown>
 			const { value, done } = await reader.read();
 			if (done) break;
 			total += value.byteLength;
-			if (total > limit) throw new SourceOrganizationInputError("Source organization request is too large.");
+			if (total > limit) throw new SourceOrganizationInputError(translate(locale, "Source organization request is too large."));
 			chunks.push(value);
 		}
 		const bytes = new Uint8Array(total);
@@ -109,7 +113,7 @@ export async function readOrganizationAction(request: Request): Promise<unknown>
 		return JSON.parse(new TextDecoder().decode(bytes));
 	} catch (error) {
 		if (error instanceof SourceOrganizationInputError) throw error;
-		throw new SourceOrganizationInputError("Could not read source organization action.");
+		throw new SourceOrganizationInputError(translate(locale, "Could not read source organization action."));
 	} finally {
 		void reader.cancel().catch(() => undefined);
 		reader.releaseLock();

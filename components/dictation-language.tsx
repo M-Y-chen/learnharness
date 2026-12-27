@@ -9,16 +9,19 @@ import { SettingsMenuTrigger, SettingsRow } from "@/components/settings/controls
 import { SearchMenuList } from "@/components/settings/search-menu-list";
 import { useDictationActive } from "@/components/dictation-state";
 import { useDictationLanguage } from "@/components/dictation-preference";
+import { useLocale, useT } from "@/lib/i18n/react.tsx";
+import { translateKnown } from "@/lib/i18n/translate.ts";
 
 type LanguagePreference = ReturnType<typeof useDictationLanguage>;
 
 export function DictationLanguageSetting() {
+	const t = useT();
 	const preference = useDictationLanguage();
 	const active = useDictationActive();
 	const engine = preference.section?.engine;
 	const batch = engine === "openai" || engine === "groq" || engine === "custom";
-	return <SettingsRow label={batch ? "Language hint" : "Dictation language"} testid="row-dictation-language" dimmed={active}
-		hint={batch ? engine === "custom" ? "Base language only; support depends on your server." : "Base language only; no regional or script selection." : undefined}>
+	return <SettingsRow label={batch ? t("Language hint") : t("Dictation language")} testid="row-dictation-language" dimmed={active}
+		hint={batch ? engine === "custom" ? t("Base language only; support depends on your server.") : t("Base language only; no regional or script selection.") : undefined}>
 		<DictationLanguagePicker preference={preference} disabled={active} batch={batch} />
 	</SettingsRow>;
 }
@@ -28,6 +31,8 @@ function DictationLanguagePicker({ preference, disabled, batch }: {
 	disabled: boolean;
 	batch: boolean;
 }) {
+	const t = useT();
+	const locale = useLocale();
 	const { language, saving, error, load, save } = preference;
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -36,8 +41,10 @@ function DictationLanguagePicker({ preference, disabled, batch }: {
 	// Display what this engine receives, not an unsupported locale alias.
 	// The original saved preference survives unless the learner picks a value.
 	const selected = batch && language !== undefined ? batchDictationLanguageHint(language) ?? "multi" : language;
-	const label = options.find((item) => item.code === selected)?.label ?? "—";
-	const controlLabel = batch ? "Dictation language hint" : "Dictation language";
+	const rawLabel = options.find((item) => item.code === selected)?.label;
+	const label = rawLabel === undefined ? "—" : translateKnown(locale, rawLabel);
+	const controlLabel = batch ? t("Dictation language hint") : t("Dictation language");
+	const displayError = error ? translateKnown(locale, error) : null;
 
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	useEffect(() => {
@@ -61,12 +68,12 @@ function DictationLanguagePicker({ preference, disabled, batch }: {
 	};
 
 	return <>
-		<Hint label={error ?? `${controlLabel}: ${label}`} side="top">
+		<Hint label={displayError ?? t("{label}: {value}", { label: controlLabel, value: label })} side="top">
 			<SettingsMenuTrigger
 				ref={triggerRef}
 				value={label}
 				data-testid="dictation-language"
-				aria-label={`${controlLabel}: ${label}`}
+				aria-label={t("{label}: {value}", { label: controlLabel, value: label })}
 				aria-expanded={open && !disabled}
 				disabled={disabled || saving}
 				onClick={() => {
@@ -91,21 +98,21 @@ function DictationLanguagePicker({ preference, disabled, batch }: {
 					event.stopPropagation();
 				}
 			}}>
-				{error && <div role="alert" className="mb-1.5 text-destructive">{error}</div>}
+				{displayError && <div role="alert" className="mb-1.5 text-destructive">{displayError}</div>}
 				<SearchMenuList
 					items={options}
 					itemKey={(item) => item.code}
-					searchTerms={(item) => [item.code, item.label]}
+					searchTerms={(item) => [item.code, item.label, translateKnown(locale, item.label)]}
 					isSelected={(item) => item.code === selected}
 					onPick={(item) => { void pick(item.code); }}
 					disabled={saving || language === undefined}
 					searchTestid="dictation-language-search"
 					listTestid="dictation-language-list"
 					optionTestid={(item) => `dictation-language-${item.code}`}
-					ariaLabel="Search dictation languages"
-					placeholder="Search languages…"
-					empty="No languages match."
-					renderItem={(item) => <span className="text-card-foreground">{item.label}</span>}
+					ariaLabel={t("Search dictation languages")}
+					placeholder={t("Search languages…")}
+					empty={t("No languages match.")}
+					renderItem={(item) => <span className="text-card-foreground">{translateKnown(locale, item.label)}</span>}
 				/>
 			</div>
 		</MenuShell>}

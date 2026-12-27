@@ -1,5 +1,6 @@
-import { modelCatalogHttp, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
+import { currentUiLocale, modelCatalogHttp, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
 import type { ModelCatalogHttpRefreshResponse } from "@/src/core";
+import { translate } from "@/lib/i18n/translate.ts";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -20,6 +21,6 @@ export async function GET() {
 export async function POST() {
 	let outcome;
 	try { outcome = await refreshModelCatalog(); }
-	catch { return Response.json({ error: "Model catalog refresh failed" }, { status: 502, headers }); }
+	catch { return Response.json({ error: translate(currentUiLocale(), "Model catalog refresh failed") }, { status: 502, headers }); }
 	return Response.json({ outcome, catalog: modelCatalogHttp() } satisfies ModelCatalogHttpRefreshResponse, { headers });
 }

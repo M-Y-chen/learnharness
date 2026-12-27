@@ -19,6 +19,7 @@ these are separate numbers, not interchangeable compatibility guarantees.
 | Release ZIPs and automatic catalog discovery | [Get your plugin discovered](#get-your-plugin-discovered) |
 | Icons for installed plugins and actions | [Choose a plugin icon](#choose-a-plugin-icon) |
 | Data, compatibility and lifecycle conventions | [Good plugin practices](#good-plugin-practices) |
+| Localized user-visible copy (`ctx.locale`, `ctx.t`) | [Localization and user-visible copy](#localization-and-user-visible-copy) |
 | Every public signature, property and supporting type | [Complete API reference](plugin-api/README.md) |
 | Real projects and source reading routes | [Examples](plugin-examples.md) |
 | Teaching questions and grading | [Question contract](plugin-question-contract.md) |
@@ -394,6 +395,64 @@ These are authoring recommendations, not additional catalog checks.
   costs. For model calls, use the documented host APIs with an explicit available model
   and truthful purpose, rather than borrowing host keys or silently switching providers.
   Use disposable profiles, synthetic data and fake or loopback providers for routine tests.
+
+## Localization and user-visible copy
+
+The localized LearnHarness fork adds two **optional** fields to both
+`PluginFrontendContext` and `PluginBackendContext`; the manifest, package and
+all existing API contracts are unchanged:
+
+- `locale?: "en" | "zh-CN"` — the active host UI language. The backend reads it
+  live from the saved language setting (it may change while an activation stays
+  alive); the frontend receives the language captured when its activation
+  starts.
+- `t?: (key: string, params?: Record<string, string | number>) => string` —
+  translate one user-visible plugin string through the host UI catalog, with
+  the active locale bound and `{name}` parameters interpolated. The key is the
+  English source text. English returns the key unchanged (parameters still
+  interpolated); a missing entry falls back to the key. The backend translator
+  resolves the current language on every call.
+
+Both fields are optional so community plugins keep compiling and working on
+older hosts, and so existing tests that activate with a minimal context keep
+their original English. Treat an absent `locale` as `"en"` and keep a local
+English fallback (with `{name}` interpolation) when `t` is absent. Built-in
+core plugins use English source strings as keys and fall back to local English
+interpolation without `ctx.t`; community plugins may ignore both fields.
+
+Recommended helper shape:
+
+```ts
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+const interpolate = (template: string, params?: Record<string, string | number>): string =>
+  template.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name: string) =>
+    params && Object.hasOwn(params, name) ? String(params[name]) : match);
+const translator = (ctx: { t?: Translate }): Translate =>
+  ctx.t ? (key, params) => ctx.t!(key, params) : (key, params) => interpolate(key, params);
+
+// activate(ctx) { const t = translator(ctx); button(t("Review selected"), ...); }
+```
+
+Rules for user-visible copy:
+
+- Pass only fixed, user-visible strings to `ctx.t`: buttons, labels, toasts,
+  errors, empty states, settings rows and descriptions, placeholders and
+  accessible names. Do not pass model prompts, stored identifiers, protocol
+  fields, CSS classes, raw third-party output or user/generated content.
+- Keep English output byte-identical: the key must be the exact English source
+  text, and parameters must reproduce its original interpolation (for example
+  `t("{count} cues", { count })`).
+- AI-generated content is already localized by the host: when the UI language
+  is Chinese the host appends the Chinese output-language rule to plugin
+  inference requests. Keep plugin prompts and model instructions in English;
+  do not translate them through `ctx.t`.
+- `ctx.locale` and `ctx.t` are for presentation only. Do not use them to change
+  stored data, validation, model behavior or protocol values.
+
+Manifest `name` and `description` stay exactly as authored; a localized host
+may localize the display of its own built-in plugins in the list/settings
+layer. Community plugin names and descriptions are third-party content and are
+shown as authored.
 
 ## Frontend lifecycle and navigation
 

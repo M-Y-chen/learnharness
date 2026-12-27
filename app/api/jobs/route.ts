@@ -1,4 +1,5 @@
-import { isTurnRunning, listJobs } from "@/src/server";
+import { currentUiLocale, isTurnRunning, listJobs } from "@/src/server";
+import { translate } from "@/lib/i18n/translate.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +14,12 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
 	const chatId = new URL(req.url).searchParams.get("chatId");
+	const locale = currentUiLocale();
 	if (!chatId) {
-		return Response.json({ error: "chatId query parameter is required" }, { status: 400 });
+		return Response.json({ error: translate(locale, "chatId query parameter is required") }, { status: 400 });
 	}
 	if (!/^[A-Za-z0-9_-]+$/.test(chatId)) {
-		return Response.json({ error: "Invalid chatId" }, { status: 400 });
+		return Response.json({ error: translate(locale, "Invalid chatId") }, { status: 400 });
 	}
 	return Response.json({ jobs: listJobs(chatId), turnInFlight: isTurnRunning(chatId) });
 }

@@ -26,6 +26,7 @@
 - [PluginInstructions](#plugininstructions)
 - [PluginKindSummary](#pluginkindsummary)
 - [PluginLearningData](#pluginlearningdata)
+- [PluginLocale](#pluginlocale)
 - [PluginManifest](#pluginmanifest)
 - [PluginNotification](#pluginnotification)
 - [PluginPageActionContext](#pluginpageactioncontext)
@@ -68,6 +69,7 @@
 - [PluginTranscriptEntryActionContext](#plugintranscriptentryactioncontext)
 - [PluginTranscriptEntryActionRegistration](#plugintranscriptentryactionregistration)
 - [PluginTranscriptEntryButton](#plugintranscriptentrybutton)
+- [PluginTranslate](#plugintranslate)
 - [PluginView](#pluginview)
 - [PluginWriteScope](#pluginwritescope)
 
@@ -336,6 +338,8 @@ export interface PluginBackendContext {
     readonly dataDirectory: string;
     readonly storage: PluginStorage;
     readonly signal: AbortSignal;
+    readonly locale?: PluginLocale;
+    readonly t?: PluginTranslate;
     cleanup(dispose: PluginCleanup): void;
     learning: PluginLearningData;
     inference: PluginInference;
@@ -360,7 +364,7 @@ export interface PluginBackendContext {
 }
 ```
 
-**Related types:** [PluginAgentService](plugin-agents.md#pluginagentservice), [PluginBackgroundTool](plugin-workers.md#pluginbackgroundtool), [PluginCleanup](plugins.md#plugincleanup), [PluginConcludeTypeDefinition](plugin-problems.md#pluginconcludetypedefinition), [PluginInference](plugins.md#plugininference), [PluginInstructions](plugins.md#plugininstructions), [PluginLearningData](plugins.md#pluginlearningdata), [PluginManifest](plugins.md#pluginmanifest), [PluginProblemTypeDefinition](plugin-problems.md#pluginproblemtypedefinition), [PluginQuestionTypeDefinition](plugin-questions.md#pluginquestiontypedefinition), [PluginRecordKindDefinition](plugins.md#pluginrecordkinddefinition), [PluginRecords](plugins.md#pluginrecords), [PluginSelectedProblemTypeDefinition](plugin-problems.md#pluginselectedproblemtypedefinition), [PluginSelectedQuestionTypeDefinition](plugin-questions.md#pluginselectedquestiontypedefinition), [PluginSessionKindDefinition](plugins.md#pluginsessionkinddefinition), [PluginStorage](plugins.md#pluginstorage), [PluginToolContext](plugins.md#plugintoolcontext), [PluginTools](plugins.md#plugintools), [PluginWorkerService](plugin-workers.md#pluginworkerservice), [ServerEvent](events.md#serverevent).
+**Related types:** [PluginAgentService](plugin-agents.md#pluginagentservice), [PluginBackgroundTool](plugin-workers.md#pluginbackgroundtool), [PluginCleanup](plugins.md#plugincleanup), [PluginConcludeTypeDefinition](plugin-problems.md#pluginconcludetypedefinition), [PluginInference](plugins.md#plugininference), [PluginInstructions](plugins.md#plugininstructions), [PluginLearningData](plugins.md#pluginlearningdata), [PluginLocale](plugins.md#pluginlocale), [PluginManifest](plugins.md#pluginmanifest), [PluginProblemTypeDefinition](plugin-problems.md#pluginproblemtypedefinition), [PluginQuestionTypeDefinition](plugin-questions.md#pluginquestiontypedefinition), [PluginRecordKindDefinition](plugins.md#pluginrecordkinddefinition), [PluginRecords](plugins.md#pluginrecords), [PluginSelectedProblemTypeDefinition](plugin-problems.md#pluginselectedproblemtypedefinition), [PluginSelectedQuestionTypeDefinition](plugin-questions.md#pluginselectedquestiontypedefinition), [PluginSessionKindDefinition](plugins.md#pluginsessionkinddefinition), [PluginStorage](plugins.md#pluginstorage), [PluginToolContext](plugins.md#plugintoolcontext), [PluginTools](plugins.md#plugintools), [PluginTranslate](plugins.md#plugintranslate), [PluginWorkerService](plugin-workers.md#pluginworkerservice), [ServerEvent](events.md#serverevent).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -369,6 +373,8 @@ export interface PluginBackendContext {
 - [dataDirectory](#pluginbackendcontext-datadirectory)
 - [storage](#pluginbackendcontext-storage)
 - [signal](#pluginbackendcontext-signal)
+- [locale](#pluginbackendcontext-locale)
+- [t](#pluginbackendcontext-t)
 - [cleanup](#pluginbackendcontext-cleanup)
 - [learning](#pluginbackendcontext-learning)
 - [inference](#pluginbackendcontext-inference)
@@ -425,6 +431,27 @@ plugin-owned side effects; abort does not force-stop arbitrary code.
 
 ```ts
 readonly signal: AbortSignal;
+```
+
+### PluginBackendContext locale
+
+Current host UI locale for user-visible plugin copy, read live from the
+saved language setting (it may change while this activation stays alive).
+Optional: absent on older hosts; treat absence as `"en"`. Never use it to
+change stored data or model instructions (the host localizes those).
+
+```ts
+readonly locale?: PluginLocale;
+```
+
+### PluginBackendContext t
+
+Translate user-visible plugin copy using the host's UI catalog, with the
+active locale bound and `{name}` parameters interpolated. Optional: absent
+on older hosts; built-in plugins then keep their original English.
+
+```ts
+readonly t?: PluginTranslate;
 ```
 
 ### PluginBackendContext cleanup
@@ -990,6 +1017,8 @@ subscriptions and UI expire with this activation; backend work is server-owned.
 export interface PluginFrontendContext {
     readonly manifest: PluginManifest;
     readonly signal: AbortSignal;
+    readonly locale?: PluginLocale;
+    readonly t?: PluginTranslate;
     cleanup(dispose: PluginCleanup): void;
     registerView(view: PluginView): () => void;
     registerRecordView(view: PluginRecordView): () => void;
@@ -1037,12 +1066,14 @@ export interface PluginFrontendContext {
 }
 ```
 
-**Related types:** [JsonValue](plugin-questions.md#jsonvalue), [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginConcludeRenderer](plugin-problems.md#pluginconcluderenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginPageWindowRegistration](plugins.md#pluginpagewindowregistration), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginRecordView](plugins.md#pluginrecordview), [PluginRegisteredPageWindow](plugins.md#pluginregisteredpagewindow), [PluginRegisteredSidePanel](plugins.md#pluginregisteredsidepanel), [PluginSelectedProblemRenderer](plugin-problems.md#pluginselectedproblemrenderer), [PluginSelectedQuestionRenderer](plugin-questions.md#pluginselectedquestionrenderer), [PluginSelectionAction](plugins.md#pluginselectionaction), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSidePanelRegistration](plugins.md#pluginsidepanelregistration), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginTopBarItem](plugins.md#plugintopbaritem), [PluginTranscriptEntryAction](plugins.md#plugintranscriptentryaction), [PluginTranscriptEntryActionRegistration](plugins.md#plugintranscriptentryactionregistration), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
+**Related types:** [JsonValue](plugin-questions.md#jsonvalue), [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginConcludeRenderer](plugin-problems.md#pluginconcluderenderer), [PluginLocale](plugins.md#pluginlocale), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginPageWindowRegistration](plugins.md#pluginpagewindowregistration), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginRecordView](plugins.md#pluginrecordview), [PluginRegisteredPageWindow](plugins.md#pluginregisteredpagewindow), [PluginRegisteredSidePanel](plugins.md#pluginregisteredsidepanel), [PluginSelectedProblemRenderer](plugin-problems.md#pluginselectedproblemrenderer), [PluginSelectedQuestionRenderer](plugin-questions.md#pluginselectedquestionrenderer), [PluginSelectionAction](plugins.md#pluginselectionaction), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSidePanelRegistration](plugins.md#pluginsidepanelregistration), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginTopBarItem](plugins.md#plugintopbaritem), [PluginTranscriptEntryAction](plugins.md#plugintranscriptentryaction), [PluginTranscriptEntryActionRegistration](plugins.md#plugintranscriptentryactionregistration), [PluginTranslate](plugins.md#plugintranslate), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
 - [manifest](#pluginfrontendcontext-manifest)
 - [signal](#pluginfrontendcontext-signal)
+- [locale](#pluginfrontendcontext-locale)
+- [t](#pluginfrontendcontext-t)
 - [cleanup](#pluginfrontendcontext-cleanup)
 - [registerView](#pluginfrontendcontext-registerview)
 - [registerRecordView](#pluginfrontendcontext-registerrecordview)
@@ -1089,6 +1120,25 @@ for view widgets and cooperative async work.
 
 ```ts
 readonly signal: AbortSignal;
+```
+
+### PluginFrontendContext locale
+
+Host UI locale captured for this activation for user-visible plugin copy.
+Optional: absent on older hosts; treat absence as `"en"`.
+
+```ts
+readonly locale?: PluginLocale;
+```
+
+### PluginFrontendContext t
+
+Translate user-visible plugin copy using the host's UI catalog, with the
+active locale bound and `{name}` parameters interpolated. Optional: absent
+on older hosts; built-in plugins then keep their original English.
+
+```ts
+readonly t?: PluginTranslate;
 ```
 
 ### PluginFrontendContext cleanup
@@ -2128,6 +2178,17 @@ readGraphFile<K extends keyof PluginGraphFileData>(name: K): PluginGraphFileData
 | `name` | `K` |
 
 **Returns:** `PluginGraphFileData[K]`.
+
+## PluginLocale
+
+Public SDK type, exported as `PluginLocale`. Import with `import type`; the SDK has no runtime exports.
+
+Host UI language offered to plugin code. `"en"` is always the fallback, so
+an older host that omits the optional context fields keeps upstream English.
+
+```ts
+export type PluginLocale = "en" | "zh-CN";
+```
 
 ## PluginManifest
 
@@ -4693,6 +4754,19 @@ readonly icon?: string;
 
 ```ts
 readonly disabled?: boolean;
+```
+
+## PluginTranslate
+
+Public SDK type, exported as `PluginTranslate`. Import with `import type`; the SDK has no runtime exports.
+
+Translate one user-visible plugin string through the host catalog. The key
+is the English source text; English returns it unchanged (params still
+interpolated). Optional so community plugins keep compiling and older hosts
+keep working; built-in plugins fall back to English when it is absent.
+
+```ts
+export type PluginTranslate = (key: string, params?: Record<string, string | number>) => string;
 ```
 
 ## PluginView

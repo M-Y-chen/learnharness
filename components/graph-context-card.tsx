@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n/react.tsx";
 
 /**
  * The graph-context card (owner, 2026-10-04): the session's map pick —
@@ -21,9 +22,15 @@ export interface GraphContextData {
 }
 
 export function GraphContextCard({ data }: { data: GraphContextData }) {
+	const t = useT();
 	const [open, setOpen] = useState(false);
 	const { propositions = [], chains = [] } = data ?? {};
-	const noun = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+	const propositionLabel = propositions.length === 1
+		? t("{n} proposition", { n: propositions.length })
+		: t("{n} propositions", { n: propositions.length });
+	const chainLabel = chains.length === 1
+		? t("{n} chain", { n: chains.length })
+		: t("{n} chains", { n: chains.length });
 	return (
 		<div data-testid="graph-context-card">
 			<button
@@ -33,10 +40,10 @@ export function GraphContextCard({ data }: { data: GraphContextData }) {
 				className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
 			>
 				<ChevronRightIcon aria-hidden="true" className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-				<span className="font-medium">Graph context</span>
+				<span className="font-medium">{t("Graph context")}</span>
 				<span className="min-w-0 flex-1 truncate">
-					{noun(propositions.length, "proposition", "propositions")}
-					{chains.length > 0 ? ` · ${noun(chains.length, "chain", "chains")}` : ""}
+					{propositionLabel}
+					{chains.length > 0 ? ` · ${chainLabel}` : ""}
 				</span>
 			</button>
 			{open && (

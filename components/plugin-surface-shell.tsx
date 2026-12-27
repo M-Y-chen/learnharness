@@ -6,6 +6,7 @@ import { PageWidgetPin, useWidgetDocked, type DockablePageWidget } from "./docka
 import { PageSurfaceFrame, usePageSurfaceLayer } from "./page-surface-frame";
 import type { SurfaceBoundary } from "./plugin-surface-targets";
 import type { PluginSurfaceProps } from "@/src/core";
+import { useT } from "@/lib/i18n/react.tsx";
 
 interface SurfaceRuntime {
 	signal: AbortSignal;
@@ -59,6 +60,7 @@ export function PluginSurface({ pluginId, viewId, title, background = "dimmed", 
 	opener: HTMLElement | null;
 	children: ReactNode;
 }) {
+	const t = useT();
 	const root = useRef<HTMLDivElement>(null);
 	const popup = useRef<HTMLDivElement>(null);
 	const layerId = useId();
@@ -94,7 +96,7 @@ export function PluginSurface({ pluginId, viewId, title, background = "dimmed", 
 	useLayoutEffect(() => {
 		if (runtime.signal.aborted) return;
 		if (boundary.signal.aborted || !boundary.stack?.isConnected || !boundary.body.isConnected) {
-			runtime.report(new Error("Surface target is no longer active")); runtime.dispose(); return;
+			runtime.report(new Error(t("Surface target is no longer active"))); runtime.dispose(); return;
 		}
 		if (!layer.isTop || entered.current) return;
 		entered.current = true;
@@ -106,7 +108,7 @@ export function PluginSurface({ pluginId, viewId, title, background = "dimmed", 
 			role="region" aria-label={title} style={{ display: "contents" }}>
 			<PageSurfaceFrame data-plugin-session-surface-frame="" tabIndex={-1} aria-label={title}
 				background={background} className="overflow-hidden outline-none" zIndex={layer.zIndex} docked={docked}
-				cornerClose={{ onClose: requestClose, title: "Close" }}
+				cornerClose={{ onClose: requestClose, title: t("Close") }}
 				cornerPin={!docked && dock ? <PageWidgetPin dock={dock} title={title} corner /> : undefined}>
 				<div className="min-h-0 w-full flex-1 overflow-y-auto">{children}</div>
 			</PageSurfaceFrame>

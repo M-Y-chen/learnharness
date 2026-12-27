@@ -13,32 +13,35 @@ import { graphRevision } from "./graph.ts";
 import { chatRecordTarget } from "./record-kinds.ts";
 import { classifyChatSessionKind, sessionKindHost } from "./session-kinds.ts";
 import { hasNoBoundRecord, isNativeSessionKind } from "../core/session-kinds.ts";
+import type { Locale } from "../../lib/i18n/locale.ts";
+import { translate } from "../../lib/i18n/translate.ts";
+import { currentUiLocale } from "./locale.ts";
 
 export class SourceDeletionError extends Error {
 	constructor(message: string, public status = 400, public code = "invalid_source_deletion", public report?: DeletionReport) { super(message); }
 }
 export interface SourceDeletionRequest { sourceIds: string[]; folderIds: string[]; deleteSessions: boolean }
-export function parseSourceDeletion(raw: unknown): SourceDeletionRequest {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new SourceDeletionError("Invalid source deletion request.");
+export function parseSourceDeletion(raw: unknown, locale: Locale = currentUiLocale()): SourceDeletionRequest {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new SourceDeletionError(translate(locale, "Invalid source deletion request."));
 	const r = raw as Record<string, unknown>;
 	const ids = (value: unknown) => {
-		if (!Array.isArray(value) || !value.every((id) => typeof id === "string" && id.length > 0)) throw new SourceDeletionError("Source and folder IDs must be arrays of non-empty strings.");
+		if (!Array.isArray(value) || !value.every((id) => typeof id === "string" && id.length > 0)) throw new SourceDeletionError(translate(locale, "Source and folder IDs must be arrays of non-empty strings."));
 		return [...new Set(value)] as string[];
 	};
-	if (typeof r.deleteSessions !== "boolean") throw new SourceDeletionError("Session deletion must be explicitly selected or declined.");
+	if (typeof r.deleteSessions !== "boolean") throw new SourceDeletionError(translate(locale, "Session deletion must be explicitly selected or declined."));
 	const result = { sourceIds: ids(r.sourceIds), folderIds: ids(r.folderIds), deleteSessions: r.deleteSessions };
-	if (!result.sourceIds.length && !result.folderIds.length) throw new SourceDeletionError("Select at least one source or folder.");
+	if (!result.sourceIds.length && !result.folderIds.length) throw new SourceDeletionError(translate(locale, "Select at least one source or folder."));
 	return result;
 }
 
-function sourceDeletionError(error: unknown, directory: SourceDirectory): never {
+function sourceDeletionError(error: unknown, directory: SourceDirectory, locale: Locale): never {
 	if (error instanceof FolderDeletionPendingError) throw new SourceDeletionError(error.message, error.status, error.code);
 	if (error instanceof ChatDeletionError) {
 		const code = error.code;
-		const name = `“${directory.sources.find(s => s.id === error.chatId)?.label ?? "Untitled"}”`;
-		const message = code === "turn_in_flight" ? `A turn is running in ${name} — try again when it finishes`
-			: code === "jobs_running" ? `Background jobs are still running in ${name} — try again when they finish`
-			: code === "extraction_winding_down" ? `The extraction of ${name} is still winding down — try again in a moment`
+		const name = `“${directory.sources.find(s => s.id === error.chatId)?.label ?? translate(locale, "Untitled")}”`;
+		const message = code === "turn_in_flight" ? translate(locale, "A turn is running in {name} — try again when it finishes", { name })
+			: code === "jobs_running" ? translate(locale, "Background jobs are still running in {name} — try again when they finish", { name })
+			: code === "extraction_winding_down" ? translate(locale, "The extraction of {name} is still winding down — try again in a moment", { name })
 			: error.message;
 		throw new SourceDeletionError(message, error.status, code, error.report);
 	}
@@ -68,7 +71,8 @@ function withoutSelection(directory: SourceDirectory, request: SourceDeletionReq
 /** Graph Sources only removes the selected graph traces, even when requested
  * to delete the chats too. Preflight every selected binding before any effect. */
 export async function deleteSources(raw: unknown): Promise<SourceDirectory & { graphRevision: number; report?: DeletionReport }> {
-	const request = parseSourceDeletion(raw);
+	const locale = currentUiLocale();
+	const request = parseSourceDeletion(raw, locale);
 	const selected = new Set(request.sourceIds);
 	const initial = sourceDirectory.read();
 	const selectedChats = (directory: SourceDirectory) => directory.sources.filter(s => selected.has(s.id) && s.kind === "chat");
@@ -77,7 +81,7 @@ export async function deleteSources(raw: unknown): Promise<SourceDirectory & { g
 	try {
 		const reservation = requireDeletionReservation(ids);
 		try {
-			const extractionBusy = () => new SourceDeletionError("An extraction is running — try again when the activity dock drains.", 409, "extraction_running");
+			const extractionBusy = () => new SourceDeletionError(translate(locale, "An extraction is running — try again when the activity dock drains."), 409, "extraction_running");
 			// Check live selected claims before a host wait. No cancellation:
 			// an existing extraction continues once this refusal releases us.
 			if (ids.some(isChatExtractionRunning)) throw extractionBusy();
@@ -86,16 +90,16 @@ export async function deleteSources(raw: unknown): Promise<SourceDirectory & { g
 			const directory = needsHost ? sourceDirectory.read() : initial;
 			const targets = directory.sources.filter(s => selected.has(s.id));
 			if (request.deleteSessions && selectedChats(directory).some(s => !ids.includes(s.id))) {
-				throw new SourceDeletionError("The selected sessions changed. Nothing was deleted; review the selection and retry.", 409, "source_scope_changed");
+				throw new SourceDeletionError(translate(locale, "The selected sessions changed. Nothing was deleted; review the selection and retry."), 409, "source_scope_changed");
 			}
 			if (targets.length && (extractionStatuses().length || (needsHost && ids.some(isChatExtractionRunning)))) throw extractionBusy();
 			const saved = ids.map(id => {
 				const chat = stores.chatStore.getChat(id);
-				if (!chat) throw new SourceDeletionError("Session no longer exists.", 404, "not_found");
+				if (!chat) throw new SourceDeletionError(translate(locale, "Session no longer exists."), 404, "not_found");
 				if (!isNativeSessionKind(chat.kind) && !hasNoBoundRecord(chat)) {
 					const target = chatRecordTarget(chat, classifyChatSessionKind(chat, host), host);
 					if (target.status === "unavailable" || ((target.status === "graph" || target.status === "plugin") && target.isCurrent?.(chat) === false)) {
-						throw new SourceDeletionError("A selected session's saved record binding is unavailable. Nothing was deleted.", 409, "record-kind-unavailable");
+						throw new SourceDeletionError(translate(locale, "A selected session's saved record binding is unavailable. Nothing was deleted."), 409, "record-kind-unavailable");
 					}
 				}
 				const blocker = runningWorkBlocker(id);
@@ -123,11 +127,11 @@ export async function deleteSources(raw: unknown): Promise<SourceDirectory & { g
 				return { ...sourceDirectory.read(), graphRevision: graphRevision(), ...(request.deleteSessions ? { report } : {}) };
 			} catch (error) { throw request.deleteSessions ? deletionIoFailure(error, report) : error; }
 		} finally { reservation.release(); }
-	} catch (error) { return sourceDeletionError(error, initial); }
+	} catch (error) { return sourceDeletionError(error, initial, locale); }
 }
 
-function parseFolderDeletionScope(raw: unknown): FolderDeletionScope {
-	const invalid = () => new SourceDeletionError("A folder deletion must include the reviewed scope.", 400, "bad_folder_scope");
+function parseFolderDeletionScope(raw: unknown, locale: Locale): FolderDeletionScope {
+	const invalid = () => new SourceDeletionError(translate(locale, "A folder deletion must include the reviewed scope."), 400, "bad_folder_scope");
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalid();
 	const r = raw as Record<string, unknown>;
 	const ids = (value: unknown): string[] => {
@@ -138,11 +142,11 @@ function parseFolderDeletionScope(raw: unknown): FolderDeletionScope {
 	return { parentId: r.parentId, folderIds: ids(r.folderIds), chatIds: ids(r.chatIds), noteIds: ids(r.noteIds) };
 }
 
-function requireFolderDeletionScope(directory: SourceDirectory, folderId: string, expected: FolderDeletionScope) {
+function requireFolderDeletionScope(directory: SourceDirectory, folderId: string, expected: FolderDeletionScope, locale: Locale) {
 	const actual = folderDeletionScope(directory, folderId);
-	if (!actual) throw new SourceDeletionError("This folder no longer exists.", 404, "not_found");
+	if (!actual) throw new SourceDeletionError(translate(locale, "This folder no longer exists."), 404, "not_found");
 	if (!equalFolderDeletionScopes(actual, expected)) {
-		throw new SourceDeletionError("The folder changed. Nothing was deleted. Open Delete again to review its current contents.", 409, "folder_scope_changed");
+		throw new SourceDeletionError(translate(locale, "The folder changed. Nothing was deleted. Open Delete again to review its current contents."), 409, "folder_scope_changed");
 	}
 	return actual;
 }
@@ -163,14 +167,15 @@ function withoutTree(directory: SourceDirectory, scope: FolderDeletionScope): So
 /** The reviewed tree is optimistic through wind-down, just like native-only
  * deletion. Only an async destructive window must exclude scope changes. */
 export async function deleteFolderWithSessions(folderId: string, mode: ChatDeleteMode, rawScope: unknown): Promise<SourceDirectory & { graphRevision: number; deletedChatIds: string[]; report: DeletionReport }> {
-	if (mode !== "preserve" && mode !== "purge") throw new SourceDeletionError('mode must be "preserve" or "purge"', 400, "bad_mode");
-	const expected = parseFolderDeletionScope(rawScope);
+	const locale = currentUiLocale();
+	if (mode !== "preserve" && mode !== "purge") throw new SourceDeletionError(translate(locale, "mode must be \"preserve\" or \"purge\""), 400, "bad_mode");
+	const expected = parseFolderDeletionScope(rawScope, locale);
 	const initial = sourceDirectory.read();
-	const before = requireFolderDeletionScope(initial, folderId, expected);
+	const before = requireFolderDeletionScope(initial, folderId, expected, locale);
 	try {
 		return await deleteReservedChats(before.chatIds, mode, pluginPurge => {
 			const directory = sourceDirectory.read();
-			const scope = requireFolderDeletionScope(directory, folderId, expected);
+			const scope = requireFolderDeletionScope(directory, folderId, expected, locale);
 			requireFolderScopesUnchanged(withoutTree(directory, scope));
 			return pluginPurge ? protectFolderScope(folderId, scope) : undefined;
 		}, (plans, reservation, report) => {
@@ -188,9 +193,9 @@ export async function deleteFolderWithSessions(folderId: string, mode: ChatDelet
 		if (mode === "purge" && error instanceof ChatDeletionError && error.code === "not_found" &&
 			initial.sources.filter(source => source.kind === "chat" && expected.chatIds.includes(source.id)).every(source =>
 				source.kind === "chat" && isNativeSessionKind(source.chatKind))) {
-			requireFolderDeletionScope(sourceDirectory.read(), folderId, expected);
-			throw new SourceDeletionError("A selected native session could not be read. Nothing was deleted.", 409, "purge-unsupported");
+			requireFolderDeletionScope(sourceDirectory.read(), folderId, expected, locale);
+			throw new SourceDeletionError(translate(locale, "A selected native session could not be read. Nothing was deleted."), 409, "purge-unsupported");
 		}
-		return sourceDeletionError(error, initial);
+		return sourceDeletionError(error, initial, locale);
 	}
 }

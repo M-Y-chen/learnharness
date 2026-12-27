@@ -11,6 +11,8 @@
 
 import type { ChatKind, PluginRecordKindSummary, PluginSessionKindSummary, PluginSessionShape } from "@/src/core";
 import type { PluginMount, PluginSnapshot } from "./plugin-manager.ts";
+import type { Locale } from "@/lib/i18n/locale.ts";
+import { pluginDisplayName } from "./plugin-display.ts";
 
 export const GRAPH_RECORD_ID = "graph";
 export const GRAPH_RECORD_LABEL = "Knowledge graph";
@@ -45,13 +47,13 @@ export interface KindCatalog {
 	homeRecords: readonly HomeRecord[];
 }
 
-export function kindCatalog(snapshot: Pick<PluginSnapshot, "plugins" | "recordViews"> & { loading?: boolean }): KindCatalog {
+export function kindCatalog(snapshot: Pick<PluginSnapshot, "plugins" | "recordViews"> & { loading?: boolean }, locale: Locale = "en"): KindCatalog {
 	const sessionKinds: CatalogSessionKind[] = [];
 	const recordKinds: CatalogRecordKind[] = [];
 	for (const plugin of snapshot.plugins) {
 		const { info } = plugin;
 		if (!info.enabled || info.status !== "active") continue;
-		const pluginName = info.manifest?.name ?? info.id;
+		const pluginName = pluginDisplayName(info, locale);
 		for (const kind of info.sessionKinds ?? []) sessionKinds.push({ ...kind, pluginId: info.id, pluginName });
 		for (const record of info.recordKinds ?? []) recordKinds.push({ ...record, pluginId: info.id, pluginName });
 	}

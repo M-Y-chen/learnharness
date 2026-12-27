@@ -7,6 +7,8 @@ import { ChatActionsContext } from "@/components/chat";
 import { isModelsRefusal, isProviderKeyRefusal, type DispatchJobStatus, type JobKind } from "@/src/core";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { TranscriptNote } from "@/components/transcript-entry";
+import { useLocale, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
+import { activityLabel } from "@/components/artifacts/activity-label";
 
 /**
  * The dispatch card (contracts.ts "THE ASYNC PROTOCOL" §4): the tool-call
@@ -15,23 +17,28 @@ import { TranscriptNote } from "@/components/transcript-entry";
  * call settles the card first. Otherwise, the jobs snapshot/feed provides
  * live or terminal status. If neither knows, the card is static.
  */
-const KIND_LABEL: Record<JobKind, string> = {
-	research: "Research agent",
-	demo: "Demo agent",
-	visual: "Figure agent",
-	pdf: "PDF reader",
-	plugin: "Plugin worker",
-};
+/** The dispatch kind's display label. Static keys keep the coverage gate able
+ *  to extract them; the English strings are the source text. */
+function kindLabel(kind: JobKind, t: TranslateFunction): string {
+	switch (kind) {
+		case "research": return t("Research agent");
+		case "demo": return t("Demo agent");
+		case "visual": return t("Figure agent");
+		case "pdf": return t("PDF reader");
+		case "plugin": return t("Plugin worker");
+	}
+}
 
 export function showsToolDispatch(part: { state?: string }): boolean {
 	return part.state === "output-available";
 }
 
 export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: JobKind }) {
+	const t = useT();
 	const jobs = useContext(JobsContext);
 	const saved = useContext(SavedDispatchReturnsContext).get(toolCallId);
 	const job = jobs.find((j) => j.toolCallId === toolCallId);
-	const label = kind === "plugin" ? job?.plugin?.label || job?.plugin?.toolName || KIND_LABEL.plugin : KIND_LABEL[kind];
+	const label = kind === "plugin" ? job?.plugin?.label || job?.plugin?.toolName || t("Plugin worker") : kindLabel(kind, t);
 
 	if (saved?.kind === kind) return <DispatchStatusLine label={label} outcome={saved.outcome} />;
 	if (!job) return <DispatchStatusLine label={label} />;
@@ -43,21 +50,22 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 	// whose key is gone reads as the key being needed — the deep-link
 	// lands on the SetupDialog's first-key stage on its own.
 	if (isModelsRefusal(job.error)) {
-		return <DispatchRefusedCard label={label} line="needs model setup" button="Set up models" />;
+		return <DispatchRefusedCard label={label} line={t("needs model setup")} button={t("Set up models")} />;
 	}
 	if (isProviderKeyRefusal(job.error)) {
-		return <DispatchRefusedCard label={label} line="needs a provider key" button="Add a key" />;
+		return <DispatchRefusedCard label={label} line={t("needs a provider key")} button={t("Add a key")} />;
 	}
 	return <DispatchStatusLine label={label} outcome={job.status} />;
 }
 
 function DispatchStatusLine({ label, outcome }: { label: string; outcome?: DispatchOutcome }) {
+	const t = useT();
 	const Icon = outcome === "error" ? XIcon : outcome === "done" ? CheckIcon : CircleHelpIcon;
 	return (
 		<TranscriptNote testId={outcome ? "dispatch-settled" : "dispatch-unavailable"} className="whitespace-nowrap">
 			<Icon aria-hidden="true" className={outcome === "error" ? "size-3.5 shrink-0 text-error" : "size-3.5 shrink-0"} />
 			<span className="min-w-0 truncate font-medium uppercase tracking-wide">{label}</span>
-			<span>{outcome === "error" ? "failed" : outcome === "done" ? "finished" : "Status unavailable"}</span>
+			<span>{outcome === "error" ? t("failed") : outcome === "done" ? t("finished") : t("Status unavailable")}</span>
 		</TranscriptNote>
 	);
 }
@@ -85,6 +93,8 @@ function DispatchRefusedCard({ label, line, button }: { label: string; line: str
 }
 
 function DispatchActivityCard({ job, label }: { job: DispatchJobStatus; label: string }) {
+	const t = useT();
+	const locale = useLocale();
 	const createdAt = job.createdAt;
 	const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
 	// Start the clock after hydration; the initial snapshot can include running jobs.
@@ -101,10 +111,10 @@ function DispatchActivityCard({ job, label }: { job: DispatchJobStatus; label: s
 	return (
 		<TranscriptNote testId="dispatch-card">
 			{/* Keep the label at the same x-position when the spinner becomes the settled icon. */}
-			<span className="flex w-3.5 shrink-0 justify-center"><BrailleSpinner label={`${label} running`} /></span>
+			<span className="flex w-3.5 shrink-0 justify-center"><BrailleSpinner label={t("{label} running", { label })} /></span>
 			<span className="min-w-0 truncate font-medium uppercase tracking-wide">{label}</span>
-			{elapsed !== null && <span className="shrink-0">· {elapsed}s</span>}
-			{job.activity && <span data-testid="dispatch-activity-line" className="min-w-0 truncate">· {job.activity}</span>}
+			{elapsed !== null && <span className="shrink-0">{t("· {n}s", { n: elapsed })}</span>}
+			{job.activity && <span data-testid="dispatch-activity-line" className="min-w-0 truncate">· {activityLabel(job.activity, locale)}</span>}
 		</TranscriptNote>
 	);
 }

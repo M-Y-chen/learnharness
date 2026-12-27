@@ -16,7 +16,7 @@
  * with live legacy Deepgram key presence.
  */
 
-import { readSettingsSnapshot, fileAccessConfigurationError, keyValue } from "@/src/server";
+import { readSettingsSnapshot, fileAccessConfigurationError, keyValue, currentUiLocale } from "@/src/server";
 import { selectedDictationEngine } from "@/src/core";
 
 export const dynamic = "force-dynamic";
@@ -24,11 +24,16 @@ export const dynamic = "force-dynamic";
 export async function GET() {
 	const fileAccessError = fileAccessConfigurationError();
 	const { settings, dictationRoutingValid } = readSettingsSnapshot();
-	// Runtime selection, not part of the saved record: only an explicit
-	// choice or an existing Deepgram key enables dictation. Reconfirmed
+	// Runtime selection, not part of the saved record: an explicit choice
+	// wins, then an existing Deepgram key, then — for the Chinese UI only —
+	// the on-device SenseVoice default. English/upstream keeps null. Reconfirmed
 	// by the recorder before it captures any audio.
 	const dictationEngine = dictationRoutingValid
-		? selectedDictationEngine(settings?.dictation?.engine, Boolean(keyValue("DEEPGRAM_API_KEY")?.trim()))
+		? selectedDictationEngine(
+			settings?.dictation?.engine,
+			Boolean(keyValue("DEEPGRAM_API_KEY")?.trim()),
+			currentUiLocale() === "zh-CN" ? "sensevoice" : null,
+		)
 		: undefined;
 	return Response.json({ settings, dictationEngine, ...(fileAccessError ? { fileAccessError } : {}) }, { headers: { "Cache-Control": "no-store" } });
 }
