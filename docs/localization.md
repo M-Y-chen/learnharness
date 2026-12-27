@@ -18,6 +18,24 @@
 
 ![English home](assets/localization/home-en.png)
 
+## Windows 安装包与便携版
+
+汉化版提供 Windows x64 安装包与免安装便携版（Release 标签 `v0.9.3-zh.1`，属于本 fork，与上游 `v0.9.3` 标签无关）：
+
+| 打包应用：中文首页（深色） | 打包应用：设置 → 服务商，默认本地 SenseVoice |
+| --- | --- |
+| ![打包应用中文首页](assets/localization/win-packaged-home-zh.png) | ![打包应用默认本地语音](assets/localization/win-packaged-voice-zh.png) |
+
+- **下载**：<https://github.com/M-Y-chen/learnharness/releases/tag/v0.9.3-zh.1>
+- **安装包**：`LearnHarness-0.9.3-zh-CN-x64-setup.exe`（181,943,984 字节，约 173.5 MiB，NSIS，未签名）。SHA-256 `F418F6EDE81B5081E5A5F25B81E742A0AFC507B0CE8679E325C86784B0DAFE8E`。
+- **便携版**：`LearnHarness-0.9.3-zh-CN-win-x64-portable.zip`（239,016,781 字节，约 227.9 MiB）；解压后运行 `LearnHarness.exe`，无需安装。SHA-256 `B22C8AC37137846038806833F46222BCF84A911A2C7CF0E6F9DD7FDC2C9B43B9`。
+
+首次启动即为简体中文。在全新配置目录（无 `settings.json`）下，“设置 → 服务商 → 语音输入”默认显示 `SenseVoice（本地）` 与 `SenseVoice Small / 下载 · 240 MB`，语音输入语言默认“自动识别”，不依赖 Deepgram 等付费 API；自动更新已禁用（仅显示版本与更新说明）。
+
+> **与上游官方版共存**：本构建沿用上游的 `appId`（`com.learnharness.LearnHarness`）、`productName`（`LearnHarness`）与用户数据目录（`%APPDATA%\LearnHarness`），因此安装包默认安装位置与官方版相同，已安装官方版时可能覆盖同目录的程序文件；两版还会共用设置、会话与知识图谱数据，并且同一时间只能运行一个实例。**想保留官方版时请优先使用便携版；安装前先退出 LearnHarness 并备份数据。** 要回到官方版，请重新安装上游官方包。由于汉化版禁用自动更新，不会被上游更新静默替换。
+
+打包应用已验证：`npm run build`、`node scripts/build-server.mjs`、`node scripts/smoke-server.mjs --electron` 与 `npx electron-builder --win --x64 --publish never` 全部成功；打包后的 Electron 应用在隔离配置目录中启动，经 DevTools 协议确认窗口标题、`<html lang="zh-CN">`、中文首页与设置，以及服务商页默认选中本地 SenseVoice。未做安装器逐步点击安装/卸载测试；安装包与便携版均未做代码签名，Windows 可能显示“未知发布者”/SmartScreen 提示。构建步骤见 [desktop-release.md](desktop-release.md)。
+
 ## 默认语言与切换
 
 - **生产/日常运行默认简体中文**：界面、AI 教学输出、Electron 原生菜单一起使用中文。

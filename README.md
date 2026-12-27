@@ -23,7 +23,8 @@
 > - 范围：Web/桌面端全部内置界面、内置核心插件、Electron 原生菜单与对话框、应用自身返回给用户的提示与错误；中文模式下 AI 用简体中文讲解、提问、反馈、生成标题与知识图谱内容。
 > - 不翻译：系统提示词正文（仍为上游英文原文，只在中文模式末尾追加简体中文输出规则）、用户与 AI 生成的内容、模型/服务商名称、第三方社区插件自身内容、代码与公式。
 > - 实现与维护说明见 [安装与开发文档](docs/localization.md)。
->
+> - **Windows x64 安装包 / 便携版**：见 [汉化版 Release v0.9.3-zh.1](https://github.com/M-Y-chen/learnharness/releases/tag/v0.9.3-zh.1)（未签名；与官方版共用安装位置和用户数据，安装前请阅读[共存说明](docs/localization.md#windows-安装包与便携版)）。
+> 
 > 本分支与上游项目没有隶属关系；上游的下载、Discord 与 Issue 链接指向原项目。
 >
 > ![简体中文界面与 AI 中文教学](docs/assets/localization/chat-zh.png)
