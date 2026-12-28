@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Qingxue account cloud — secure account-session storage (Electron main).
+ * Account cloud — secure account-session storage (Electron main).
  *
  * The renderer's Supabase access/refresh tokens are persisted ONLY through
  * this narrow IPC surface. Main encrypts the session JSON with Electron

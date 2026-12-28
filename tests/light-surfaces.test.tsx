@@ -61,13 +61,14 @@ describe("graph clusters", () => {
 	});
 });
 
-describe("Qingxue brand mark", () => {
-	it("the open-book pages follow the strong line ink and the guiding star keeps the brand gold", () => {
+describe("LearnHarness 非官方二创版 brand mark", () => {
+	it("restores the upstream spiral: gray harness spiral + strong line ink ring, no retired book/star artwork", () => {
 		const html = renderToStaticMarkup(<LhMark />);
-		// Left page, right page, and the lower-opacity spine fold all use strong line ink.
-		assert.equal((html.match(/fill:var\(--lh-line-strong\)/g) ?? []).length, 3);
+		assert.ok(html.includes('viewBox="0 0 806 806"'), "upstream 806×806 spiral viewBox");
+		// Outer ring + inner ring follow the strong line ink; the harness spiral keeps upstream gray.
+		assert.equal((html.match(/fill:var\(--lh-line-strong\)/g) ?? []).length, 2);
+		assert.equal((html.match(/fill:rgb\(148,148,148\)/g) ?? []).length, 1, "upstream spiral gray is restored");
 		assert.ok(!html.includes("#fff"));
-		assert.ok(html.includes("#f5b301"), "star uses the brand gold");
-		assert.ok(!html.includes("rgb(148,148,148)"), "upstream spiral gray is gone");
+		assert.ok(!html.includes("#f5b301"), "retired brand gold is gone");
 	});
 });

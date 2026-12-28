@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — server route helpers (Node runtime only).
+ * Account cloud — server route helpers (Node runtime only).
  */
 import { PATHS, SETTINGS_FILE, AUTH_FILE } from "../../config.ts";
 import { AccountError } from "./errors.ts";

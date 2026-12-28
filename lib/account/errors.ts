@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — error vocabulary (browser-safe).
+ * Account cloud — error vocabulary (browser-safe).
  *
  * Transport, engine, vault and routes all speak these stable codes. User-facing
  * copy lives in the i18n catalogs and is chosen by the UI from the code, so no

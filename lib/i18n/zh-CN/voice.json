@@ -1,7 +1,7 @@
 {
   "Unknown speech model.": "未知的语音模型。",
   "Download the SenseVoice speech model": "请先下载 SenseVoice 语音模型",
-  "Supports Chinese, English, Cantonese, Japanese, and Korean. Silero VAD segments speech on-device. Audio is processed on the machine running Qingxue, without a cloud transcription service.": "支持中文、英文、粤语、日语和韩语。内置 Silero VAD 在本地完成语音分段。音频在运行轻学的机器上处理，不使用云端转写服务。",
+  "Supports Chinese, English, Cantonese, Japanese, and Korean. Silero VAD segments speech on-device. Audio is processed on the machine running this unofficial build, without a cloud transcription service.": "支持中文、英文、粤语、日语和韩语。内置 Silero VAD 在本地完成语音分段。音频在运行本二创版的机器上处理，不使用云端转写服务。",
   "Detected automatically": "自动识别",
   "DeepSeek (cloud)": "DeepSeek（云端）",
   "DeepSeek API key": "DeepSeek API 密钥",
@@ -17,7 +17,7 @@
   "DeepSeek is unreachable. Check your network connection and try again.": "无法连接 DeepSeek，请检查网络连接后重试。",
   "DeepSeek returned an invalid transcription.": "DeepSeek 返回了无效的转写结果。",
   "DeepSeek speech recognition failed ({status}). Try again later.": "DeepSeek 语音识别失败（{status}），请稍后重试。",
-  "Audio is recorded in your browser and sent to DeepSeek speech recognition using your DeepSeek API key. DeepSeek bills by audio duration. Recordings are limited to 120 seconds; Qingxue does not store the audio.": "录音在浏览器中采集，并使用你的 DeepSeek API 密钥发送到 DeepSeek 语音识别服务。DeepSeek 按录音时长计费。单次录音最长 120 秒；轻学不保存录音文件。",
+  "Audio is recorded in your browser and sent to DeepSeek speech recognition using your DeepSeek API key. DeepSeek bills by audio duration. Recordings are limited to 120 seconds; this unofficial build does not store the audio.": "录音在浏览器中采集，并使用你的 DeepSeek API 密钥发送到 DeepSeek 语音识别服务。DeepSeek 按录音时长计费。单次录音最长 120 秒；本二创版不保存录音文件。",
   "DeepSeek cloud speech recognition is ready. The key is shared with DeepSeek models.": "DeepSeek 云端语音识别已就绪。该密钥与 DeepSeek 模型服务共用。",
   "Add a DeepSeek API key above to use cloud speech recognition. The key is shared with DeepSeek models.": "请在上方添加 DeepSeek API 密钥以使用云端语音识别。该密钥与 DeepSeek 模型服务共用。"
 }

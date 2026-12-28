@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — authenticated cloud facade used by the sync engine
+ * Account cloud — authenticated cloud facade used by the sync engine
  * and the vault controller. Adds token refresh on 401 (once) and batches
  * pushes to the RPC's ≤200-record client limit.
  */

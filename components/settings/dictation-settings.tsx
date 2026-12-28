@@ -153,7 +153,7 @@ export function LocalDictationSettings({ engine }: { engine: "parakeet" | "sense
 		</SettingsRow>
 		{model?.state === "downloading" && <progress aria-label={t("Speech model download")} className="h-1 w-full" max={model.totalBytes} value={model.receivedBytes} />}
 		<SettingsRow label={t("Dictation language")} hint={sensevoice ? t("Detected automatically") : t("25 European languages")}><span className="text-xs text-muted-foreground">{t("Automatic")}</span></SettingsRow>
-		<p className="text-[11px] text-muted-foreground/70">{sensevoice ? t("Supports Chinese, English, Cantonese, Japanese, and Korean. Silero VAD segments speech on-device. Audio is processed on the machine running Qingxue, without a cloud transcription service.") : t("Audio is processed on the machine running Qingxue, without a cloud transcription service.")}</p>
+		<p className="text-[11px] text-muted-foreground/70">{sensevoice ? t("Supports Chinese, English, Cantonese, Japanese, and Korean. Silero VAD segments speech on-device. Audio is processed on the machine running this unofficial build, without a cloud transcription service.") : t("Audio is processed on the machine running this unofficial build, without a cloud transcription service.")}</p>
 		{rawError && <p role="alert" className="text-xs text-destructive">{translateKnown(locale, rawError)}</p>}
 	</>;
 }
@@ -170,7 +170,7 @@ export function DeepSeekDictationSettings({ keyPresent }: { keyPresent: boolean 
 	const t = useT();
 	return <>
 		<SettingsRow label={t("Dictation language")} hint={t("Detected automatically")}><span className="text-xs text-muted-foreground">{t("Automatic")}</span></SettingsRow>
-		<p className="text-[11px] leading-relaxed text-muted-foreground/70">{t("Audio is recorded in your browser and sent to DeepSeek speech recognition using your DeepSeek API key. DeepSeek bills by audio duration. Recordings are limited to 120 seconds; Qingxue does not store the audio.")}</p>
+		<p className="text-[11px] leading-relaxed text-muted-foreground/70">{t("Audio is recorded in your browser and sent to DeepSeek speech recognition using your DeepSeek API key. DeepSeek bills by audio duration. Recordings are limited to 120 seconds; this unofficial build does not store the audio.")}</p>
 		{keyPresent
 			? <p data-testid="dictation-deepseek-ready" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">{t("DeepSeek cloud speech recognition is ready. The key is shared with DeepSeek models.")}</p>
 			: <p role="status" data-testid="dictation-deepseek-missing-key" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">{t("Add a DeepSeek API key above to use cloud speech recognition. The key is shared with DeepSeek models.")}</p>}
@@ -284,7 +284,7 @@ export function CustomDictationSettings({ shown, expanded, onToggle, onFold }: {
 				</div>
 			</>}
 			<div className="flex justify-end"><button type="button" className={actionClass} disabled={locked} onClick={cancel}>{t("Cancel")}</button></div>
-			<p className="text-[11px] text-muted-foreground/70">{t("Audio is sent to this server. Localhost refers to the machine running Qingxue.")}</p>
+			<p className="text-[11px] text-muted-foreground/70">{t("Audio is sent to this server. Localhost refers to the machine running this unofficial build.")}</p>
 			{error && <p role="alert" className="text-xs text-destructive">{error}</p>}
 		</div>}
 	</div>;

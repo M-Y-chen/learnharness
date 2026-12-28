@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Qingxue account cloud — read-only "Cloud conversations" list + reader.
+ * Account cloud — read-only "Cloud conversations" list + reader.
  *
  * Shows every `shared.conversation` record in the account (sessions synced
  * from this computer and from Android), labelled by source, and renders each

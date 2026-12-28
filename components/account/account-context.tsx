@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Qingxue account cloud — shared UI state + context (client).
+ * Account cloud — shared UI state + context (client).
  *
  * AccountProvider owns the runtime (auth manager, sync engine, vault
  * controller) and publishes this serializable state plus actions. Components

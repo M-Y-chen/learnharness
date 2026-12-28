@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — auth manager (renderer).
+ * Account cloud — auth manager (renderer).
  *
  * Owns the access/refresh session, persists it through the chosen storage
  * adapter (safeStorage in Electron, localStorage in a browser), refreshes

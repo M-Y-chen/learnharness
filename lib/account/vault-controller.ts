@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — E2E API-key vault controller.
+ * Account cloud — E2E API-key vault controller.
  *
  * Lifecycle (lead-confirmed contract, mirrors Android):
  *  - Setting/changing/resetting the sync passphrase mints a NEW random salt,

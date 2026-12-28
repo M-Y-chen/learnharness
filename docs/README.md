@@ -1,6 +1,6 @@
 # Documentation
 
-> **轻学 Qingxue（`zh-CN` 分支）**：本目录大部分是上游 LearnHarness 的使用/开发文档，保留作事实性参考（其中出现的 LearnHarness 是上游名称与署名）。品牌、安装包、共存与中文化说明见 [轻学 Qingxue 说明](localization.md)。
+> **LearnHarness 非官方二创版（`zh-CN` 分支）**：本二创版恢复上游 LearnHarness 的名称与螺旋图标（叠加「非官方」角标），显示名为 `LearnHarness 非官方二创版`；基于 Amos Blomqvist 的 LearnHarness（AGPL-3.0），**非官方、不受上游项目背书**。本目录大部分是上游 LearnHarness 的使用/开发文档，保留作事实性参考（其中出现的 LearnHarness 是上游名称与署名，不代表官方版；二创版新增/改写的说明见下方中文文档）。品牌、安装包、共存与中文化说明见 [LearnHarness 非官方二创版说明](localization.md)。
 
 ## User guides
 
@@ -10,10 +10,10 @@
 - [Custom and local models](custom-providers.md) — configure an OpenAI-compatible endpoint.
 - [Context, caching, and costs](compaction-accounting.md) — understand the session meters and advanced cache preferences.
 - [Learning-data skill](../skills/learnharness/SKILL.md) — a read-only guide and standalone readers for local learning records.
-- [轻学 Qingxue 说明（中文优先、本地化与桌面版）](localization.md) — 品牌与共存、Windows 安装包、默认语言、汉化范围、i18n 结构与维护检查（中文）。
-- [轻学账号与云同步：创建你自己的 Supabase 项目](account-sync-setup.md) — 可选账号/云同步的配置步骤（中文）。
+- [LearnHarness 非官方二创版说明（中文优先、本地化与桌面版）](localization.md) — 品牌与共存、Windows 安装包、默认语言、汉化范围、i18n 结构与维护检查（中文）。
+- [账号云同步：创建你自己的 Supabase 项目](account-sync-setup.md) — 可选账号/云同步的配置步骤（中文）。
 - [桌面账号与云同步实现说明](account-sync-desktop.md) — 同步范围、E2E API Key Vault、安全边界与测试（中文）。
-- [DeepSeek 云端语音识别](deepseek-asr.md) — 可选的云端 ASR 引擎（中文）。
+- [DeepSeek 云端语音识别](deepseek-asr.md) — 可选的云端 ASR 引擎（英文，二创版新增）。
 
 ## Development and maintenance
 

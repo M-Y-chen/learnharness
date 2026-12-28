@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — user-facing error copy (English source → zh-CN in
+ * Account cloud — user-facing error copy (English source → zh-CN in
  * lib/i18n/zh-CN/account.json). Every account error is rendered from its
  * stable code; raw server/network text is never shown as the primary message.
  */
@@ -65,7 +65,7 @@ export function accountErrorText(t: TranslateFunction, code: string | null | und
 		case "vault_wrong_passphrase":
 			return t("Incorrect sync passphrase. Your local keys and other data were not changed.");
 		case "vault_unsupported":
-			return t("The cloud API-key vault uses a newer format this version cannot read. Update Qingxue before unlocking or resetting it.");
+			return t("The cloud API-key vault uses a newer format this version cannot read. Update this unofficial build before unlocking or resetting it.");
 		case "vault_corrupt":
 			return t("The cloud API-key vault is damaged and cannot be read. Other data is unaffected.");
 		case "vault_no_local_keys":

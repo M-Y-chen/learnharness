@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — Supabase REST client (browser-safe, fetch-injectable).
+ * Account cloud — Supabase REST client (browser-safe, fetch-injectable).
  *
  * The contract is documented in docs/account-sync-architecture.md:
  *  - Auth: /auth/v1/signup, /auth/v1/token?grant_type=password|refresh_token,

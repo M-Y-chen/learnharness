@@ -138,8 +138,8 @@ for (const [first, second, version] of [
 	});
 	await assert.rejects(launch([], options) as Promise<unknown>, (error) => error instanceof ClaudeLaunchError &&
 		error.message === (version
-			? `Claude Code ${version} requires an update. Qingxue requires at least 2.1.259; update Claude Code outside Qingxue.`
-			: "Claude Code's version could not be checked. Check your installation outside Qingxue and try again."));
+			? `Claude Code ${version} requires an update. This unofficial build requires at least 2.1.259; update Claude Code outside this unofficial build.`
+			: "Claude Code's version could not be checked. Check your installation outside this unofficial build and try again."));
 	assert.deepEqual(probes, candidates);
 });
 

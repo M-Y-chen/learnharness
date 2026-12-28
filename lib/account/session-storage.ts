@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — session storage adapters (renderer).
+ * Account cloud — session storage adapters (renderer).
  *
  * Electron: the refresh/access tokens are persisted by the MAIN process,
  * encrypted with Electron `safeStorage` (DPAPI on Windows), through the

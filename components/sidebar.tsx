@@ -880,10 +880,14 @@ function SessionsSidebar() {
 			aria-hidden={!open}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-background">
-				{/* LH wordmark — the owner's header; close toggle sits at the edge.
+				{/* Brand band — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
-				    (.lh-lights-gutter); in the browser those classes are inert. */}
+				    (.lh-lights-gutter); in the browser those classes are inert.
+				    Display name (2026-12-28): upstream LearnHarness mark + the
+				    visible "LearnHarness 非官方二创版" wordmark. Two lines: the
+				    288px sidebar (minus mac's 92px traffic-light gutter) has no
+				    room for one line at a readable size. */}
 				<div data-lh-sidebar-top="" className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
 					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
 					    home link, still vertically centered by the band's items-center.
@@ -903,9 +907,15 @@ function SessionsSidebar() {
 						<Link
 							href="/"
 							aria-label={t("Home")}
-							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
+							className="lh-no-drag flex min-w-0 items-center gap-2 rounded-md pr-1 transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
-							<LhMark className="size-6" />
+							<span className="flex size-9 shrink-0 items-center justify-center">
+								<LhMark className="size-6" />
+							</span>
+							<span className="flex min-w-0 flex-col leading-tight" data-testid="sidebar-brand" title="LearnHarness 非官方二创版">
+								<span className="truncate text-xs font-semibold tracking-tight">LearnHarness</span>
+								<span className="truncate text-[10px] font-medium tracking-wide text-muted-foreground">非官方二创版</span>
+							</span>
 						</Link>
 					</Hint>
 					<Hint label={t("Close sidebar")} action="toggle-sidebar">
@@ -1111,7 +1121,7 @@ function SessionsSidebar() {
 					    learner opted out (no ambient signal, user decision). */}
 					<ActivitySection />
 
-					{/* Account cloud entry (Qingxue account sync): signed-out users see
+					{/* Account cloud entry (account sync): signed-out users see
 					    "Account"; signed-in users see their nickname + sync dot. Opens
 					    Settings → Account & sync. */}
 					<AccountSidebarEntry />

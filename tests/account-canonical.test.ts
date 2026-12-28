@@ -153,6 +153,7 @@ describe("desktop canonical projection", () => {
 		const placeholder = canonical.messages.find(message => message.id === "chat_test_1:attachments");
 		assert.ok(placeholder);
 		assert.match(placeholder!.markdown, /Attachments or images in this session are not included in the read-only cloud copy/);
+		assert.match(placeholder!.markdown, /Open the session in LearnHarness 非官方二创版 on the computer/);
 	});
 
 	it("renders the session plan tree as a readable plan block (nodes + prerequisites)", () => {
@@ -186,6 +187,7 @@ describe("desktop canonical projection", () => {
 		assert.ok(placeholder);
 		assert.match(placeholder!.markdown, /desktop-only plugin session/);
 		assert.match(placeholder!.markdown, /not included in the read-only cloud copy/);
+		assert.match(placeholder!.markdown, /Open it in LearnHarness 非官方二创版 on the computer/);
 		const practice = buildDesktopCanonical(record([user("u1", "Practice")], { kind: "practice" }));
 		assert.equal(practice.mode, "practice");
 		assert.equal(practice.messages.some(message => message.id.endsWith(":plugin-placeholder")), false);

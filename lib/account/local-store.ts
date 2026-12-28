@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — local data bridge, server side (Node only).
+ * Account cloud — local data bridge, server side (Node only).
  *
  * Runs inside the local Next server (Electron child) or a self-hosted Web
  * server. It is the ONLY code that touches chats/settings/graph/auth.json for

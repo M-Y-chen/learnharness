@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — which `data/graph` files sync (pure).
+ * Account cloud — which `data/graph` files sync (pure).
  *
  * `desktop.graph` carries UTF-8 text snapshots of the knowledge graph
  * (nodes/chains/sessions/coverage ledgers, format/render/layout JSON). Two

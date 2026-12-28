@@ -1,17 +1,24 @@
-# electron-builder config — 轻学 Qingxue desktop (macOS arm64; Windows/Linux x64).
+# electron-builder config — LearnHarness 非官方二创版 desktop (macOS arm64; Windows/Linux x64).
 #
-# Brand identity (Qingxue rebrand, 2026-12-27): this is the independent 轻学
-# fork of LearnHarness. appId / productName / userData are deliberately NEW so
-# the fork installs, updates and stores data beside — never over — the
-# official LearnHarness app:
-#   appId        com.mychen.qingxue       (NSIS GUID + Windows AUMID)
-#   productName  Qingxue                  (EXE/app/install dir, ASCII-safe)
+# Brand identity (2026-12-28: upstream name/icon restored, unofficial badge):
+# this is the UNOFFICIAL derivative of LearnHarness (upstream © Amos Blomqvist,
+# AGPL-3.0). The display name is "LearnHarness 非官方二创版"; the artwork is
+# the upstream spiral mark with a "非官方" badge. The following identifiers are
+# RETAINED technical identity from the earlier "轻学 Qingxue" rename, kept so
+# existing installs keep their data and the app still installs, updates and
+# stores data beside — never over — the official LearnHarness app:
+#   appId        com.mychen.qingxue       (NSIS GUID + Windows AUMID; retained)
+#   productName  LearnHarness 非官方二创版 (display name: window title, Start menu / Desktop,
+#                                          Apps & features, About; NOT the EXE name)
 #   package name qingxue                  (NSIS per-user install dir: %LOCALAPPDATA%\Programs\qingxue;
-#                                          NOT "learnharness" — never shares the official install dir)
-#   userData     %APPDATA%\Qingxue        (electron/main.cjs app.setName)
-#   artifacts    Qingxue-<version>-x64-setup.exe, Qingxue-<version>-x64-portable.zip
-# The upstream LearnHarness attribution lives in README/LICENSE and in the
-# Windows "关于" info; it is not the product identity.
+#                                          retained — NOT "learnharness", the official install dir)
+#   executableName Qingxue                (EXE file name Qingxue.exe; retained)
+#   userData     %APPDATA%\Qingxue        (electron/main.cjs app.setName(APP_INTERNAL_NAME); retained)
+#   artifacts    LearnHarness-unofficial-<version>-x64-setup.exe,
+#                LearnHarness-unofficial-<version>-win-x64-portable.zip (portable ZIP)
+# The upstream LearnHarness attribution (Amos Blomqvist, AGPL-3.0) lives in
+# README/LICENSE, the copyright line below and the About surface; this build
+# is unofficial and is not endorsed by the upstream project.
 #
 # Shape (fact-checked 2026-09-17):
 #   - the app's real server (.next/standalone, curated by
@@ -23,23 +30,24 @@
 #     the login keychain; notary credentials in the LH_NOTARY keychain
 #     profile; the profile + team env vars are baked into desktop:dist).
 appId: com.mychen.qingxue
-productName: Qingxue
-# Windows EXE version info / about metadata: the product identity is Qingxue,
-# while the factual upstream attribution stays visible in the copyright line.
-copyright: "Copyright © 2026 Qingxue contributors · Based on LearnHarness © Amos Blomqvist (AGPL-3.0)"
+productName: "LearnHarness 非官方二创版"
+# Windows EXE version info / about metadata: the display name is the
+# unofficial build's name, while the factual upstream attribution stays
+# visible in the copyright line.
+copyright: "Copyright © 2026 LearnHarness 非官方二创版 contributors · Based on LearnHarness © Amos Blomqvist (AGPL-3.0)"
 directories:
   output: dist
-# Icons — original 轻学 Qingxue brand artwork (an open book + guiding star,
-# shared with the Android app). No upstream spiral remains.
-#   win   build/icon.ico  — generated (16→256) from build/icon-flat.svg by
-#         scripts/make-icons.mjs.
+# Icons — the upstream LearnHarness spiral mark (build/icon-flat.svg restored
+# from upstream) with an amber "非官方" badge overlaid in the bottom-right
+# corner. The retired open-book + star artwork is gone.
+#   win   build/icon.ico  — generated (16→256, PNG entries) from the upstream
+#         mark + badge by scripts/make-icons.mjs.
 #   linux build/icon.png  — 512×512, same script. Rounded squircle with
 #         baked transparency on both — Windows/Linux don't mask, the shape
 #         ships in the artwork.
-#   mac   build/icon.icns — generated from the same artwork by
-#         scripts/make-icons.mjs. The upstream layered Icon Composer
-#         document was removed with the rebrand; scripts/after-pack.cjs still
-#         swaps in the full-res icns after packing.
+#   mac   build/icon.icns — generated (16→1024 PNG entries) from the same
+#         artwork by scripts/make-icons.mjs; scripts/after-pack.cjs still
+#         swaps in the full-res icns after packing (no actool step).
 files:
   # Only the shell goes into the asar. ORDER IS LOAD-BEARING (payload
   # wave, 2026-09-24): electron-builder's dependency collector packs the
@@ -129,6 +137,10 @@ extraResources:
     filter:
       - "standalone/**/*"
 mac:
+  # Clean ASCII artifact names for both mac targets (dmg and zip). The
+  # display name contains spaces + Chinese, which must not leak into assets.
+  # dmg.artifactName below repeats the pattern so the DMG keeps the same form.
+  artifactName: "LearnHarness-unofficial-${version}-${arch}.${ext}"
   # The backend's --require runs before Next loads. Keep this resource
   # outside app.asar so early Node-mode loading needs no ASAR support.
   extraResources:
@@ -154,7 +166,7 @@ mac:
   # Laid for the STT milestone (researcher-verified): the TCC mic prompt
   # reads this string; macOS asks regardless of Electron's own handlers.
   extendInfo:
-    NSMicrophoneUsageDescription: "Qingxue uses the microphone only for speech-to-text input into your sessions."
+    NSMicrophoneUsageDescription: "LearnHarness 非官方二创版 uses the microphone only for speech-to-text input into your sessions."
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   # Signing + notarization (flipped 2026-10-08): identity auto-detects the
@@ -167,6 +179,7 @@ mac:
   notarize: true
 dmg:
   title: "${productName} ${version}"
+  artifactName: "LearnHarness-unofficial-${version}-${arch}.${ext}"
   # Owner artwork: 540×380 at 1×; the sibling background@2x.png is
   # combined into a Retina TIFF by dmg-builder. Centres use 1× coordinates.
   background: build/background.png
@@ -182,16 +195,18 @@ dmg:
 afterPack: scripts/after-pack.cjs
 win:
   icon: build/icon.ico
-  # EXE file name: Qingxue.exe (ASCII-safe). The per-user install directory
-  # is %LOCALAPPDATA%\Programs\qingxue (from package.json name "qingxue",
-  # never the official …\Programs\learnharness), and the visible shortcut /
-  # uninstall entry read 轻学 (see nsis below).
+  # EXE file name: Qingxue.exe (ASCII-safe, retained technical identity). The
+  # per-user install directory is %LOCALAPPDATA%\Programs\qingxue (from
+  # package.json name "qingxue", never the official …\Programs\learnharness),
+  # and the visible shortcut / uninstall entry read "LearnHarness 非官方二创版"
+  # (see nsis below).
   executableName: Qingxue
   target:
     - target: nsis
       arch:
         - x64
-  artifactName: "${productName}-${version}-${arch}-setup.${ext}"
+  # Clean ASCII artifact name (the display name contains spaces + Chinese).
+  artifactName: "LearnHarness-unofficial-${version}-${arch}-setup.${ext}"
   # Unsigned Windows release (owner ruling): preserve icon/version metadata,
   # skip signing, and do not require a publisher signature for updates.
   signExecutable: false
@@ -199,12 +214,15 @@ win:
 nsis:
   oneClick: true
   perMachine: false
-  # Product identity stays Qingxue (EXE/dir/artifact), while what the user
-  # sees in Start menu / Desktop / Apps & features is the Chinese brand 轻学.
-  shortcutName: 轻学
-  uninstallDisplayName: "轻学 ${version}"
-  # Keep old LearnHarness data untouched: the new brand uses its own userData
-  # directory (%APPDATA%\Qingxue), so uninstalling never deletes it.
+  # What the user sees in Start menu / Desktop / Apps & features is the
+  # display name; the EXE file name (Qingxue.exe), per-user install dir
+  # (…\Programs\qingxue) and userData dir (%APPDATA%\Qingxue) stay retained
+  # technical identifiers.
+  shortcutName: "LearnHarness 非官方二创版"
+  uninstallDisplayName: "LearnHarness 非官方二创版 ${version}"
+  # Keep data untouched: the app uses its own userData directory
+  # (%APPDATA%\Qingxue, a retained identifier), never the official
+  # LearnHarness one, so uninstalling never deletes it.
   deleteAppDataOnUninstall: false
 linux:
   icon: build/icon.png
@@ -218,7 +236,7 @@ linux:
     - target: deb
       arch:
         - x64
-  artifactName: "${productName}-${version}-${arch}.${ext}"
+  artifactName: "LearnHarness-unofficial-${version}-${arch}.${ext}"
   category: Education
   # Match Electron's app_id/WM_CLASS to the installed desktop launcher.
   syncDesktopName: true
@@ -232,7 +250,7 @@ publish:
   # would be a leak. desktop:dist passes no --publish flag, so builds never
   # upload; publishing happens at release time (GH_TOKEN + --publish).
   - provider: github
-    # 轻学 fork target: releases and the electron-updater feed belong to this
+    # Fork target: releases and the electron-updater feed belong to this
     # fork's repository, never the upstream LearnHarness repo. Automatic
     # updates stay disabled by default in this fork (LH_ENABLE_UPDATES gate
     # in electron/main.cjs); upstream attribution is factual only.

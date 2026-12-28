@@ -1,6 +1,6 @@
 # 汉化（i18n）开发者指南
 
-本目录是 LearnHarness 汉化版（`zh-CN` 分支）的国际化底座。**英文原文即 key**，`zh-CN` 词典把英文映射为简体中文；英文模式原样返回 key，因此英文界面与上游完全一致。
+本目录是 **LearnHarness 非官方二创版**（`zh-CN` 分支）的国际化底座。**英文原文即 key**，`zh-CN` 词典把英文映射为简体中文；英文模式原样返回 key，因此英文界面与上游基本一致（显示名、品牌相关提示与本二创版新增文案除外）。
 
 ## 结构
 
@@ -65,6 +65,7 @@ export function Foo({ count }: { count: number }) {
 - JSON 合法、UTF-8、无注释、无尾逗号。中文使用全角标点（，。？！：；""''、（）），但 key 内的英文标点保持原样。
 - 占位符 `{name}` 原样保留，不要翻译花括号里的名字。
 - 专有名词保留英文：LearnHarness、AI、API、PDF、Markdown、LaTeX、JSON、GitHub、Electron、macOS、Windows、Linux、Token（可写“Token”）、URL 等。
+- 品牌措辞：正式显示名统一写作 `LearnHarness 非官方二创版`（窗口标题、About、更新横幅标题等），正文句英文用 `this unofficial build`、中文用「本二创版」指代本作；不要再用旧显示名「轻学」/`Qingxue` 作为产品名（`com.mychen.qingxue`、`Qingxue.exe`、`%APPDATA%\Qingxue` 等保留的技术标识除外）。
 - 一致术语见下表。
 
 ### 术语表

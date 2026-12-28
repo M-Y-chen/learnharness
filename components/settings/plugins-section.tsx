@@ -56,10 +56,10 @@ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpe
 				{allowed && <details data-testid="plugin-install-help" className="group font-prose text-sm text-muted-foreground">
 					<summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="size-3 transition-transform group-open:rotate-90" /> {t("Manual installation")}</summary>
 					<ol className="mt-2 list-decimal space-y-2 pl-5">
-						<li>{t("Use the folder button next to Installed plugins on desktop, or find {path} inside your Qingxue data folder.", { path: <code>plugins/</code> })}</li>
+						<li>{t("Use the folder button next to Installed plugins on desktop, or find {path} inside this unofficial build’s data folder.", { path: <code>plugins/</code> })}</li>
 						<li>{t("Copy or clone the plugin into a folder named for its plugin ID. A prebuilt plugin contains {manifest}; follow the project’s build instructions if it doesn’t.", { manifest: <code>dist/manifest.json</code> })}</li>
 						<li>{t("Refresh Installed plugins, then enable the plugin if you trust it.")}</li>
-						<li>{t("Restart Qingxue after changing loaded code. Preserve the plugin’s {data} when updating.", { data: <code>data/</code> })}</li>
+						<li>{t("Restart this unofficial build after changing loaded code. Preserve the plugin’s {data} when updating.", { data: <code>data/</code> })}</li>
 					</ol>
 				</details>}
 			</div>

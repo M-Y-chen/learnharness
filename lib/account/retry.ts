@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — bounded retry helper for sync network calls.
+ * Account cloud — bounded retry helper for sync network calls.
  *
  * Retries only transient failures (network, 5xx, 429). Auth/validation/vault
  * errors are never retried here. A 429's Retry-After (capped) is honoured.

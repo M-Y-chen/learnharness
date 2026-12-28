@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld("lh", {
 		},
 		write: (key, raw) => ipcRenderer.invoke("lh:ui-preferences:write", key, raw),
 	},
-	// Account cloud session tokens (Qingxue account sync): encrypted in MAIN with
+	// Account cloud session tokens (account sync): encrypted in MAIN with
 	// Electron safeStorage (DPAPI on Windows). Only the opaque session JSON crosses
 	// this bridge; the renderer never handles the OS key and the file path is
 	// host-owned. Absent in browser builds → localStorage fallback.

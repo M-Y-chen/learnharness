@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — desktop sync engine.
+ * Account cloud — desktop sync engine.
  *
  * Local-first, per-record last-writer-wins sync:
  *   1. Pull every cloud row (paginated, limit 500).

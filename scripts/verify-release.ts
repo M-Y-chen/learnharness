@@ -12,22 +12,23 @@
  * builder (app-builder-lib 26.15.3) — these are the artifacts it actually
  * emits for this repo's electron-builder.yml, not pattern guesses:
  *
- *   mac (dmg + zip, arm64; no user artifactName there):
- *     dmg    Qingxue-<v>-arm64.dmg       + .blockmap (createBlockmap)
- *     zip    Qingxue-<v>-arm64-mac.zip   + .blockmap (createBlockmap;
+ *   mac (dmg + zip, arm64; mac.artifactName and dmg.artifactName are both
+ *        "LearnHarness-unofficial-${version}-${arch}.${ext}"):
+ *     dmg    LearnHarness-unofficial-<v>-arm64.dmg + .blockmap (createBlockmap)
+ *     zip    LearnHarness-unofficial-<v>-arm64.zip + .blockmap (createBlockmap;
  *            Squirrel.Mac updates from the ZIP — it IS the updater payload)
  *     feed   latest-mac.yml — files[0] is the ZIP (writeUpdateInfoFiles
  *            sorts zip first) and the legacy top-level path/sha512 point
  *            at it.
- *   win (nsis x64; artifactName "${productName}-${version}-${arch}-setup.${ext}"):
- *     exe    Qingxue-<v>-x64-setup.exe   + .blockmap (createBlockmap)
+ *   win (nsis x64; artifactName "LearnHarness-unofficial-${version}-${arch}-setup.${ext}"):
+ *     exe    LearnHarness-unofficial-<v>-x64-setup.exe + .blockmap (createBlockmap)
  *     feed   latest.yml — a single file entry, the exe.
- *   linux (AppImage + deb, x64; artifactName "${productName}-${version}-${arch}.${ext}"
+ *   linux (AppImage + deb, x64; artifactName "LearnHarness-unofficial-${version}-${arch}.${ext}"
  *            is user-forced at the linux level, so it overrides BOTH targets'
  *            default name formats, and ${arch} expands per target ext:
  *            x64→x86_64 for AppImage, x64→amd64 for deb):
- *     image  Qingxue-<v>-x86_64.AppImage (no blockmap in 26.15.3)
- *     deb    Qingxue-<v>-amd64.deb       (no blockmap)
+ *     image  LearnHarness-unofficial-<v>-x86_64.AppImage (no blockmap in 26.15.3)
+ *     deb    LearnHarness-unofficial-<v>-amd64.deb       (no blockmap)
  *     feed   latest-linux.yml — the AppImage and deb entries merged by
  *            writeUpdateInfoFiles (order not deterministic; checked as a set).
  *
@@ -37,11 +38,13 @@
  *
  * Draft selection is FAIL-CLOSED and replicates the existing matching used
  * by the workflow's draft job and electron-builder's GitHub publisher:
- * tag_name equals the tag ("v0.2.0") OR the bare version ("0.2.0"). Zero
- * matches, 2+ matches, or a published match → fail. A draft matched only
- * via the bare unprefixed form is a reported hazard: electron-builder
- * matches both spellings, so a later run could create a SECOND draft under
- * the v-tag and split the assets across two releases.
+ * tag_name equals the tag ("v0.2.0", or an unofficial suffix tag such as
+ * "v0.9.3-unofficial.1") OR its bare unprefixed form ("0.2.0",
+ * "0.9.3-unofficial.1"). Zero matches, 2+ matches, or a published match →
+ * fail. A draft matched only via the bare unprefixed form is a reported
+ * hazard: electron-builder matches both spellings, so a later run could
+ * create a SECOND draft under the v-tag and split the assets across two
+ * releases.
  *
  * CLI (cwd = the checked-out tag revision):
  *   tsx scripts/verify-release.ts select <releases.json> --tag <tag>
@@ -53,7 +56,9 @@
  *       below passes.
  *
  * The gate checks, and fails closed on any of:
- *   - tag ≠ "v" + package.json version, or a malformed release list;
+ *   - tag not equal to "v" + package.json version nor a recognized suffix
+ *     tag "v" + version + "-unofficial.<digits>" / "-zh.<digits>", or a
+ *     malformed release list;
  *   - electron-builder.yml/package.json drifting from the shapes the
  *     expected names were derived from (update this file's expectations
  *     when the packaging config changes — deliberately strict);
@@ -104,12 +109,17 @@ type Issues = Issue[];
 // Version + expected assets
 // ---------------------------------------------------------------------------
 
-/** Verified product name spelled into every artifact (electron-builder.yml
- *  productName). 轻学 Qingxue rebrand: artifacts are Qingxue-*; package.json
- *  name is "qingxue" so the per-user NSIS install dir is
- *  %LOCALAPPDATA%\\Programs\\qingxue — independent from official LearnHarness
- *  (%LOCALAPPDATA%\\Programs\\learnharness). */
-const PRODUCT_NAME = "Qingxue";
+/** Display name (electron-builder.yml productName): the unofficial build's
+ *  restored LearnHarness name. */
+const DISPLAY_NAME = "LearnHarness 非官方二创版";
+/** ASCII artifact stem spelled into every installer / updater file
+ *  (electron-builder.yml artifactName patterns). The display name contains
+ *  spaces and Chinese, so artifacts use this stable prefix instead. */
+const ARTIFACT_PREFIX = "LearnHarness-unofficial";
+/** Artifact patterns the expected names below were derived from. */
+const MAC_ARTIFACT_NAME = "LearnHarness-unofficial-${version}-${arch}.${ext}";
+const WIN_ARTIFACT_NAME = "LearnHarness-unofficial-${version}-${arch}-setup.${ext}";
+const LINUX_ARTIFACT_NAME = "LearnHarness-unofficial-${version}-${arch}.${ext}";
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
@@ -120,20 +130,42 @@ export function checkVersion(version: unknown): { ok: true; version: string } | 
 	return { ok: true, version };
 }
 
+/** Suffixes allowed after "v<version>": the current unofficial-build tag
+ *  ("-unofficial.<digits>", e.g. v0.9.3-unofficial.1) and the historical
+ *  localized-build tags ("-zh.<digits>", e.g. v0.9.3-zh.1). Nothing arbitrary. */
+const RELEASE_TAG_SUFFIX = /^-(?:unofficial|zh)\.[0-9]+$/;
+
+/** A release tag is "v<package.json version>", optionally followed by one of
+ *  the recognized suffixes above. The package version itself stays 0.9.3 for
+ *  v0.9.3-unofficial.1, so plain equality is not enough. */
+export function checkReleaseTag(tag: unknown, version: string): { ok: true; tag: string } | { ok: false; errors: Issues } {
+	if (typeof tag !== "string" || tag === "") return { ok: false, errors: ["--tag must be a non-empty string"] };
+	const stem = `v${version}`;
+	if (tag === stem) return { ok: true, tag };
+	if (tag.startsWith(stem) && RELEASE_TAG_SUFFIX.test(tag.slice(stem.length))) return { ok: true, tag };
+	return {
+		ok: false,
+		errors: [
+			`tag ${tag} does not equal "v" + package.json version ("${stem}") nor a recognized suffix tag ` +
+			`("${stem}-unofficial.<digits>" or "${stem}-zh.<digits>")`,
+		],
+	};
+}
+
 /** The exact asset set the installed builder emits for this repo's config. */
 export function expectedAssets(version: string): ExpectedAssets {
 	const mac = {
-		dmg: `${PRODUCT_NAME}-${version}-arm64.dmg`,
-		zip: `${PRODUCT_NAME}-${version}-arm64-mac.zip`,
+		dmg: `${ARTIFACT_PREFIX}-${version}-arm64.dmg`,
+		zip: `${ARTIFACT_PREFIX}-${version}-arm64.zip`,
 		feed: "latest-mac.yml",
 	};
 	const win = {
-		exe: `${PRODUCT_NAME}-${version}-x64-setup.exe`,
+		exe: `${ARTIFACT_PREFIX}-${version}-x64-setup.exe`,
 		feed: "latest.yml",
 	};
 	const linux = {
-		appImage: `${PRODUCT_NAME}-${version}-x86_64.AppImage`,
-		deb: `${PRODUCT_NAME}-${version}-amd64.deb`,
+		appImage: `${ARTIFACT_PREFIX}-${version}-x86_64.AppImage`,
+		deb: `${ARTIFACT_PREFIX}-${version}-amd64.deb`,
 		feed: "latest-linux.yml",
 	};
 	// Sidecar differential-update blockmaps: emitted for dmg, mac zip and
@@ -221,12 +253,17 @@ export function parseReleases(entries: unknown[]): { ok: true; releases: Release
 // ---------------------------------------------------------------------------
 
 export function selectDraft(releases: ReleaseRecord[], tag: string, version: string): DraftSelection {
-	const matches = releases.filter((release) => release.tag_name === tag || release.tag_name === version);
+	// The draft job creates the release under the pushed tag; electron-builder
+	// also accepts the same tag without the leading "v". Match exactly those
+	// two spellings — NOT the bare package version when the tag carries a
+	// suffix ("v0.9.3-unofficial.1" must never select a draft for "0.9.3").
+	const bareTag = tag.startsWith("v") ? tag.slice(1) : tag;
+	const matches = releases.filter((release) => release.tag_name === tag || release.tag_name === bareTag);
 	if (matches.length === 0) {
 		return {
 			ok: false,
 			errors: [
-				`no release matches "${tag}" or "${version}" — the draft job should have prepared exactly one draft; refusing to pass`,
+				`no release matches "${tag}" or "${bareTag}" — the draft job should have prepared exactly one draft; refusing to pass`,
 			],
 		};
 	}
@@ -270,20 +307,25 @@ export function verifyConfigAssumptions(config: unknown, pkg: unknown): { ok: tr
 	if (!isPlainObject(config)) {
 		return { ok: false, errors: ["electron-builder.yml did not parse to a mapping", ...errors] };
 	}
-	if (config.productName !== PRODUCT_NAME) bad(`productName is ${JSON.stringify(config.productName)}, expected "${PRODUCT_NAME}"`);
+	if (config.productName !== DISPLAY_NAME) bad(`productName is ${JSON.stringify(config.productName)}, expected "${DISPLAY_NAME}"`);
 	if (config.artifactName != null) bad("a top-level artifactName now overrides target defaults — expected names no longer hold");
 	const sameTargets = (actual: unknown, expected: Array<Record<string, unknown>>) =>
 		JSON.stringify(actual) === JSON.stringify(expected);
 	if (!isPlainObject(config.mac)) bad("mac section missing");
 	else {
-		if (config.mac.artifactName != null) bad("mac.artifactName set — expected names no longer hold");
+		if (config.mac.artifactName !== MAC_ARTIFACT_NAME) {
+			bad(`mac.artifactName changed (${JSON.stringify(config.mac.artifactName)}) — expected names no longer hold`);
+		}
 		if (!sameTargets(config.mac.target, [{ target: "dmg", arch: ["arm64"] }, { target: "zip", arch: ["arm64"] }])) {
 			bad(`mac.target changed (${JSON.stringify(config.mac.target)}) — expected names no longer hold`);
 		}
 	}
+	if (!isPlainObject(config.dmg) || config.dmg.artifactName !== MAC_ARTIFACT_NAME) {
+		bad(`dmg.artifactName changed (${JSON.stringify(isPlainObject(config.dmg) ? config.dmg.artifactName : undefined)}) — expected names no longer hold`);
+	}
 	if (!isPlainObject(config.win)) bad("win section missing");
 	else {
-		if (config.win.artifactName !== "${productName}-${version}-${arch}-setup.${ext}") {
+		if (config.win.artifactName !== WIN_ARTIFACT_NAME) {
 			bad(`win.artifactName changed (${JSON.stringify(config.win.artifactName)}) — expected names no longer hold`);
 		}
 		if (!sameTargets(config.win.target, [{ target: "nsis", arch: ["x64"] }])) {
@@ -292,7 +334,7 @@ export function verifyConfigAssumptions(config: unknown, pkg: unknown): { ok: tr
 	}
 	if (!isPlainObject(config.linux)) bad("linux section missing");
 	else {
-		if (config.linux.artifactName !== "${productName}-${version}-${arch}.${ext}") {
+		if (config.linux.artifactName !== LINUX_ARTIFACT_NAME) {
 			bad(`linux.artifactName changed (${JSON.stringify(config.linux.artifactName)}) — expected names no longer hold`);
 		}
 		if (!sameTargets(config.linux.target, [{ target: "AppImage", arch: ["x64"] }, { target: "deb", arch: ["x64"] }])) {
@@ -303,7 +345,7 @@ export function verifyConfigAssumptions(config: unknown, pkg: unknown): { ok: tr
 	if (!isPlainObject(publish) || publish.provider !== "github" || publish.releaseType !== "draft") {
 		bad(`publish[0] must be the github provider with releaseType "draft" (${JSON.stringify(config.publish)}) — uploads would not land in the draft`);
 	}
-	// 轻学 rebrand: releases and update feeds target this fork, not upstream.
+	// Fork releases and update feeds target this fork, not upstream.
 	if (!isPlainObject(publish) || publish.owner !== "M-Y-chen" || publish.repo !== "learnharness") {
 		bad(`publish[0] must target M-Y-chen/learnharness (${JSON.stringify(config.publish)}) — uploads would not land in the draft`);
 	}
@@ -551,10 +593,8 @@ function startGate(argv: string[]):
 	if (!repo.ok) return repo;
 	const versioned = checkVersion(isPlainObject(repo.pkg) ? repo.pkg.version : undefined);
 	if (!versioned.ok) return versioned;
-	const expectedTag = `v${versioned.version}`;
-	if (parsed.tag !== expectedTag) {
-		return { ok: false, errors: [`tag ${parsed.tag} does not equal "v" + package.json version ("${expectedTag}")`] };
-	}
+	const tagged = checkReleaseTag(parsed.tag, versioned.version);
+	if (!tagged.ok) return tagged;
 	const releases = loadReleases(releasesFile);
 	if (!releases.ok) return releases;
 	return {

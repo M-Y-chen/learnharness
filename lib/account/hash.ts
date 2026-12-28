@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — deterministic hashing helpers (browser-safe).
+ * Account cloud — deterministic hashing helpers (browser-safe).
  *
  * Supabase stores payloads as `jsonb`, which does NOT preserve object key
  * order. Every content hash used for change detection therefore runs over a

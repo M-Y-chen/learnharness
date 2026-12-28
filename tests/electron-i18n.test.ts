@@ -18,15 +18,15 @@ const i18n = require(path.join(root, "electron", "i18n.cjs"));
 describe("electron main i18n", () => {
 	it("keeps English output identical and translates the Chinese catalog", () => {
 		assert.equal(i18n.translate("en", "Check for Updates…"), "Check for Updates…");
-		assert.equal(i18n.translate("en", "About {app}", { app: "Qingxue" }), "About Qingxue");
+		assert.equal(i18n.translate("en", "About {app}", { app: "LearnHarness 非官方二创版" }), "About LearnHarness 非官方二创版");
 		assert.equal(i18n.translate("zh-CN", "Check for Updates…"), "检查更新…");
-		assert.equal(i18n.translate("zh-CN", "About {app}", { app: "轻学" }), "关于 轻学");
+		assert.equal(i18n.translate("zh-CN", "About {app}", { app: "LearnHarness 非官方二创版" }), "关于 LearnHarness 非官方二创版");
 		assert.equal(i18n.translate("zh-CN", "Untranslated key"), "Untranslated key");
-		assert.equal(i18n.translate("zh-CN", "Quit {app}", { app: "轻学" }), "退出 轻学");
-		// The OAuth callback page is user-visible: the new brand replaces the upstream name.
-		const callback = "Return to Qingxue to view the sign-in result. You may close this tab.";
+		assert.equal(i18n.translate("zh-CN", "Quit {app}", { app: "LearnHarness 非官方二创版" }), "退出 LearnHarness 非官方二创版");
+		// The OAuth callback page is user-visible: the display name replaces the retired brand.
+		const callback = "Return to LearnHarness 非官方二创版 to view the sign-in result. You may close this tab.";
 		assert.equal(i18n.translate("en", callback), callback);
-		assert.equal(i18n.translate("zh-CN", callback), "请返回轻学查看登录结果，可以关闭此标签页。");
+		assert.equal(i18n.translate("zh-CN", callback), "请返回 LearnHarness 非官方二创版查看登录结果，可以关闭此标签页。");
 	});
 
 	it("createT binds a locale", () => {

@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — PUBLIC Supabase configuration (browser-safe).
+ * Account cloud — PUBLIC Supabase configuration (browser-safe).
  *
  * Only the project URL and the anon / publishable key ever live here. They are
  * public by design (they ship inside every client); the service_role key and

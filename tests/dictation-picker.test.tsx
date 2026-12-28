@@ -360,7 +360,7 @@ test("choosing SenseVoice saves the local engine, shows its model card, download
 	assert.match(group.textContent!, /Download · 241 MB/);
 	assert.match(group.textContent!, /Detected automatically/);
 	assert.match(group.textContent!, /Automatic/);
-	assert.match(group.textContent!, /Supports Chinese, English, Cantonese, Japanese, and Korean\. Silero VAD segments speech on-device\. Audio is processed on the machine running Qingxue, without a cloud transcription service\./);
+	assert.match(group.textContent!, /Supports Chinese, English, Cantonese, Japanese, and Korean\. Silero VAD segments speech on-device\. Audio is processed on the machine running this unofficial build, without a cloud transcription service\./);
 	assert.ok(f.state.localRequests.some(entry => entry.method === "GET" && entry.model === "sensevoice"));
 	assert.ok(f.state.localRequests.every(entry => entry.model === "sensevoice"), "only the selected local model is queried");
 	const download = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Download")!;
@@ -405,7 +405,7 @@ test("the Chinese settings card shows the local SenseVoice model and its downloa
 	assert.match(group.textContent!, /SenseVoice Small/);
 	assert.match(group.textContent!, /下载 · 241 MB/);
 	assert.match(group.textContent!, /自动识别/);
-	assert.match(group.textContent!, /支持中文、英文、粤语、日语和韩语。内置 Silero VAD 在本地完成语音分段。音频在运行轻学的机器上处理，不使用云端转写服务。/);
+	assert.match(group.textContent!, /支持中文、英文、粤语、日语和韩语。内置 Silero VAD 在本地完成语音分段。音频在运行本二创版的机器上处理，不使用云端转写服务。/);
 	const download = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "下载")!;
 	await click(download);
 	assert.ok(f.state.localRequests.some(entry => entry.method === "POST" && entry.model === "sensevoice"));
@@ -539,7 +539,7 @@ test("choosing DeepSeek shows the shared key row, cloud billing notice, and miss
 	assert.match(group.textContent!, /DeepSeek API key/);
 	assert.match(group.textContent!, /not set/);
 	assert.match(group.textContent!, /Add a DeepSeek API key above to use cloud speech recognition\. The key is shared with DeepSeek models\./);
-	assert.match(group.textContent!, /sent to DeepSeek speech recognition using your DeepSeek API key\. DeepSeek bills by audio duration\. Recordings are limited to 120 seconds; Qingxue does not store the audio\./);
+	assert.match(group.textContent!, /sent to DeepSeek speech recognition using your DeepSeek API key\. DeepSeek bills by audio duration\. Recordings are limited to 120 seconds; this unofficial build does not store the audio\./);
 	assert.equal(group.querySelector('[data-testid="dictation-deepseek-ready"]'), null);
 	assert.equal(byTest("row-dictation-language"), null, "DeepSeek detects the language itself");
 	assert.equal(f.state.localRequests.length, 0, "a cloud engine never queries local models");

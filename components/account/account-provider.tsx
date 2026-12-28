@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Qingxue account cloud — provider (runtime owner).
+ * Account cloud — provider (runtime owner).
  *
  * Mounted once by SettingsDialogProvider (inside ServerEventsProvider), so the
  * account session, background sync and vault state exist for the whole app:

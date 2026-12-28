@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read Qingxue propositions and recorded reasoning chains, without writes.
+"""Read LearnHarness 非官方二创版 propositions and recorded reasoning chains, without writes.
 
 These records describe what sources articulated, not mastery or guaranteed truth.
 Source file paths are labels only: this script never opens the imported originals.

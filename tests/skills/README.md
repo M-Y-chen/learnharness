@@ -1,4 +1,4 @@
-# Qingxue data skill tests
+# LearnHarness 非官方二创版 data skill tests
 
 Run independently of the application, with Python 3.10+ and no dependencies:
 

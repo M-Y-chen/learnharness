@@ -1,4 +1,4 @@
-# 轻学账号云同步 — 架构与契约 v1
+# LearnHarness 非官方二创版 账号云同步 — 架构与契约 v1
 
 > 状态：2026-12-27 定稿（v1）。本文是桌面端（`desktop-account`）、安卓端（`android-lead`）与后端（`supabase/`）的共同契约；实现有偏差时以本文 + `supabase/schema.sql` 为准，发现契约问题请先告知 lead/sync-backend，不要各自扩展。
 >
@@ -16,7 +16,7 @@
 
 ```
 ┌──────────────────────┐        ┌──────────────────────┐
-│  Windows / Web 桌面   │        │  Android（轻学）      │
+│  Windows / Web 桌面   │        │  Android（二创版）    │
 │  本地数据（优先）      │        │  本地数据（优先）      │
 │  data/chats, settings │        │  sessions, notes,     │
 │  data/graph, auth.json│        │  settings, API keys   │
@@ -609,7 +609,7 @@ expected envelope:
 
 - 两端用各自加密实现（WebCrypto/Node crypto 与 Android JCA）解密上述信封，必须得到同一明文；并用相同参数加密得到同一 `ciphertext`（GCM 确定性：固定 key/iv/AAD/明文）。这是双端字节兼容的验收夹具，可写入各自单测（fixture）。
 - 桌面端已提交同规范共享夹具 `tests/fixtures/account-vault-vectors.json`（Node crypto 独立生成，**共 3 组**固定口令/假 Key 向量；**第 1 组即本节 `qingxue-test-passphrase-2026` 向量，期望 ciphertext 逐字节一致**；桌面 WebCrypto 解密/复现已通过）。两端单测应以该文件 + 上述向量为准，互相解密/加密一致；安卓侧请用 JCA 对 3 组向量做解密 + 复现校验。
-- 这是公开测试数据（口令 `qingxue-test-passphrase-*`、假 Key `sk-test-*`）；**不是真实凭据**，不要把任何真实 API Key 放进测试 fixture 或提交记录。
+- 这是公开测试数据（口令 `qingxue-test-passphrase-*`、假 Key `sk-test-*`；`qingxue-*` 前缀是保留的测试数据标识，不是产品名）；**不是真实凭据**，不要把任何真实 API Key 放进测试 fixture 或提交记录。
 
 ---
 

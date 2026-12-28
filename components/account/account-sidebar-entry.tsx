@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Qingxue account cloud — sidebar account entry (always visible, easy to find).
+ * Account cloud — sidebar account entry (always visible, easy to find).
  *
  * Signed out it reads "Account" and opens Settings → Account & sync. Signed in
  * it shows the nickname (or email) with a small sync-state dot and opens the

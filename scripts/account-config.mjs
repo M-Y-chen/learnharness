@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Qingxue account cloud — embed the PUBLIC Supabase config for a build.
+ * Account cloud — embed the PUBLIC Supabase config for a build.
  *
  *   node scripts/account-config.mjs --from-env   # write lib/account/public-config.json from env
  *   node scripts/account-config.mjs --check      # report env + embedded config status (never prints keys)

@@ -114,7 +114,7 @@ export function ClaudeCodeInstallationStatus() {
 				<span role="status" className="text-xs text-muted-foreground">{busy ? t("Checking…") : claudeCodeStatusLabel(status, locale)}</span>
 				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again">{t("Check again")}</Button>
 			</div>
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">{t("Install and authenticate Claude Code in your terminal, then select a model in Models.")}</strong>{" "}{t("Qingxue starts it on demand; no background process required.")}</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">{t("Install and authenticate Claude Code in your terminal, then select a model in Models.")}</strong>{" "}{t("This unofficial build starts it on demand; no background process required.")}</p>
 			<p className="text-xs leading-relaxed text-muted-foreground">{t("Checks version only—not authentication, model access, or quota. Claude Code controls billing. Requires v{version}+. {link}", { version: CLAUDE_CODE_MINIMUM_VERSION, link: <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t("Setup ↗")}</a> })}</p>
 			<p className="text-xs leading-relaxed text-muted-foreground">{t("Independently verify factual AI claims; they may be inaccurate, incomplete, misleading or outdated.")}</p>
 		</>}

@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — desktop → canonical read-only conversation.
+ * Account cloud — desktop → canonical read-only conversation.
  *
  * A canonical conversation is the cross-platform, strictly read-only view of
  * a session that both Windows and Android can render as Markdown. It is built
@@ -131,7 +131,7 @@ export function buildDesktopCanonical(record: ChatRecord): CanonicalConversation
 			id: `${chatId}:attachments`,
 			role: "assistant",
 			createdAt: updatedAt,
-			markdown: "> Attachments or images in this session are not included in the read-only cloud copy. Open the session in Qingxue on the computer to view them.",
+			markdown: "> Attachments or images in this session are not included in the read-only cloud copy. Open the session in LearnHarness 非官方二创版 on the computer to view them.",
 		});
 	}
 	if (canonicalModeOf(record) === "unknown") {
@@ -139,7 +139,7 @@ export function buildDesktopCanonical(record: ChatRecord): CanonicalConversation
 			id: `${chatId}:plugin-placeholder`,
 			role: "assistant",
 			createdAt: updatedAt,
-			markdown: "> This desktop-only plugin session may contain interactive content (canvas, code workspace, PDF annotations, or plugin UI) that is not included in the read-only cloud copy. Open it in Qingxue on the computer to see everything.",
+			markdown: "> This desktop-only plugin session may contain interactive content (canvas, code workspace, PDF annotations, or plugin UI) that is not included in the read-only cloud copy. Open it in LearnHarness 非官方二创版 on the computer to see everything.",
 		});
 	}
 

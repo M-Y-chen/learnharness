@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Qingxue account cloud — "Account & sync" settings section.
+ * Account cloud — "Account & sync" settings section.
  *
  * Local-first and optional: signed out, everything local keeps working and
  * no account UI blocks the app. Signed in, this surface offers profile

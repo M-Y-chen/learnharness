@@ -1,6 +1,8 @@
 # Optional DeepSeek cloud speech recognition
 
-LearnHarness can optionally send a finished recording to DeepSeek's speech recognition API (`POST /v1/tools/asr`) instead of running speech recognition locally. This is an **opt-in cloud engine** for Windows/Web dictation. It is never selected automatically and is not the default: in the Chinese interface the default remains on-device SenseVoice, and the English interface keeps its historical behavior. The local SenseVoice + Silero VAD path is documented in [sensevoice-model.md](sensevoice-model.md).
+> **Unofficial build note.** This document describes the optional DeepSeek cloud dictation engine in **LearnHarness 非官方二创版**, an unofficial derivative of LearnHarness (AGPL-3.0, upstream © Amos Blomqvist) and not endorsed by the upstream project. "This unofficial build" below refers to LearnHarness 非官方二创版.
+
+This unofficial build can optionally send a finished recording to DeepSeek's speech recognition API (`POST /v1/tools/asr`) instead of running speech recognition locally. This is an **opt-in cloud engine** for Windows/Web dictation. It is never selected automatically and is not the default: in the Chinese interface the default remains on-device SenseVoice, and the English interface keeps its historical behavior. The local SenseVoice + Silero VAD path is documented in [sensevoice-model.md](sensevoice-model.md).
 
 ## Enabling it
 
@@ -9,7 +11,7 @@ LearnHarness can optionally send a finished recording to DeepSeek's speech recog
 
 When the key is missing, clicking the microphone refuses before opening the microphone: the pill shows “Dictation needs a DeepSeek API key” and the next click opens the dictation settings with the DeepSeek key row unfolded. The server also refuses a recording without a key (`503`). Selecting the DeepSeek engine never rewrites the saved dictation language; DeepSeek detects the language itself and the language preference is ignored for this engine. No model download is needed or offered for the cloud engine.
 
-Because DeepSeek bills the authenticated account **by audio duration**, the UI shows a notice that audio is sent to DeepSeek, is billed by duration, and is limited to 120 seconds, and that LearnHarness does not store the recording. Make sure users understand this before selecting the engine.
+Because DeepSeek bills the authenticated account **by audio duration**, the UI shows a notice that audio is sent to DeepSeek, is billed by duration, and is limited to 120 seconds, and that this unofficial build does not store the recording. Make sure users understand this before selecting the engine.
 
 ## Request contract
 
@@ -18,14 +20,14 @@ Because DeepSeek bills the authenticated account **by audio duration**, the UI s
 | Endpoint | `POST https://api.deepseek.com/v1/tools/asr` (default) |
 | Authentication | `Authorization: Bearer <DEEPSEEK_API_KEY>` |
 | Body | `multipart/form-data` with one field: `file` (filename `recording.wav`, `Content-Type: audio/wav`) |
-| Audio | WAV, 16 kHz mono PCM16, generated server-side from the browser capture's signed 16-bit PCM. Header and length are built by LearnHarness and never trusted from the client. |
+| Audio | WAV, 16 kHz mono PCM16, generated server-side from the browser capture's signed 16-bit PCM. Header and length are built by this unofficial build and never trusted from the client. |
 | Language | Automatic; no language field is sent |
-| Limits | At most 120 seconds **and** 8 MiB per clip. 120 s of 16 kHz mono PCM16 is 3,840,000 bytes, so the duration cap binds first for LearnHarness recordings. |
+| Limits | At most 120 seconds **and** 8 MiB per clip. 120 s of 16 kHz mono PCM16 is 3,840,000 bytes, so the duration cap binds first for this unofficial build's recordings. |
 | Timeout | 30 seconds for the entire request, including the response body |
 | Retries | None. The API has no idempotency key and is billed by duration, so each recording is sent exactly once. No alternate provider is tried. |
 | Redirects | Refused (`redirect: "error"`); the API key is never forwarded to another origin |
 | Response | `{ "text": "...", "duration_ms"?: number }`. Only `text` is returned to the recorder. |
-| Storage | The audio exists in memory for the request only; LearnHarness writes no audio file to disk. |
+| Storage | The audio exists in memory for the request only; this unofficial build writes no audio file to disk. |
 
 The recorder stops itself at 120 seconds and uploads exactly that clip; the server independently enforces the same limit (streaming byte count plus the WAV size check) and rejects anything longer with `413` before contacting DeepSeek. Validating WAV size/headers and reading the response are bounded.
 
@@ -53,9 +55,9 @@ Route-level status codes: `503` when no key is configured, `413` when the clip e
 
 ## Privacy and billing
 
-- The recording is uploaded to DeepSeek and processed on DeepSeek's service. LearnHarness does not control how long DeepSeek retains it; review DeepSeek's API terms and privacy policy before using this engine with sensitive audio.
+- The recording is uploaded to DeepSeek and processed on DeepSeek's service. This unofficial build does not control how long DeepSeek retains it; review DeepSeek's API terms and privacy policy before using this engine with sensitive audio.
 - The engine is billed to the DeepSeek account that owns `DEEPSEEK_API_KEY` by audio duration. The key is stored in the same local `auth.json` / environment seam as other model keys; it is not written to `settings.json`, not logged, and not included in diagnostics.
-- LearnHarness keeps the audio only in memory for the duration of the request. Nothing about the recording is written to disk or to logs.
+- This unofficial build keeps the audio only in memory for the duration of the request. Nothing about the recording is written to disk or to logs.
 - The local engine remains available without any network access after its model is downloaded; switching to DeepSeek is always an explicit user choice.
 
 ## Verification status
@@ -70,6 +72,6 @@ What is covered by automated tests:
 
 ## Attribution and licensing
 
-The request shape and outcome classification follow DeepSeek Harness's MIT-licensed `@deepseek-ai/dsh-speech-to-text-deepseek` package (`Copyright (c) 2026 DeepSeek`); this is an independent LearnHarness implementation. The required MIT notice is in [`docs/licenses/deepseek-harness.txt`](licenses/deepseek-harness.txt). LearnHarness is not affiliated with or endorsed by DeepSeek. Use of DeepSeek's API is subject to DeepSeek's own terms and billing.
+The request shape and outcome classification follow DeepSeek Harness's MIT-licensed `@deepseek-ai/dsh-speech-to-text-deepseek` package (`Copyright (c) 2026 DeepSeek`); this is an independent implementation in LearnHarness 非官方二创版. The required MIT notice is in [`docs/licenses/deepseek-harness.txt`](licenses/deepseek-harness.txt). This unofficial build is not affiliated with or endorsed by DeepSeek. Use of DeepSeek's API is subject to DeepSeek's own terms and billing.
 
 Relevant files: `src/server/deepseek-asr.ts`, `src/server/batch-stt.ts`, `src/core/dictation.ts`, `components/dictation-engines.ts`, `components/settings/dictation-settings.tsx`, `components/settings/keys-section.tsx`, and the `app/api/stt/transcribe/[engine]` route (which already dispatches by engine).

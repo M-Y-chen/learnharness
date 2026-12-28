@@ -1,5 +1,5 @@
 // ============================================================================
-// Real Supabase E2E for the Qingxue account-sync contract.
+// Real Supabase E2E for the LearnHarness 非官方二创版 account-sync contract.
 //
 // Requirements:
 //   - A real Supabase project where supabase/schema.sql has been executed.
@@ -58,7 +58,7 @@ const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}
 const PASSWORD = `Qx-${randomUUID()}-9a!`;
 const EMAIL_A = `qx-e2e-${RUN}-a@${EMAIL_DOMAIN}`;
 const EMAIL_B = `qx-e2e-${RUN}-b@${EMAIL_DOMAIN}`;
-const DISPLAY_A = `轻学测试甲 ${RUN}`;
+const DISPLAY_A = `LearnHarness 非官方二创版 测试甲 ${RUN}`;
 
 const T = (ms) => new Date(ms).toISOString();
 const NOW = Date.now();
@@ -174,7 +174,7 @@ function track(who, collection, record_id) {
 
 // ────────────────────────────────────────────────────────────────────────────
 async function main() {
-	console.log(`\nQingxue real Supabase E2E — run ${RUN}`);
+	console.log(`\nLearnHarness 非官方二创版 real Supabase E2E — run ${RUN}`);
 	console.log(`Project: ${URL_BASE} (key type: ${API_KEY.startsWith("sb_publishable_") ? "publishable" : "legacy anon/other"})`);
 
 	// [1] Signup + trigger + auth user

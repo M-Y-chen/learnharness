@@ -1,5 +1,5 @@
 -- ============================================================================
--- 轻学 Qingxue — 账号云同步后端 schema (v1)
+-- LearnHarness 非官方二创版 — 账号云同步后端 schema (v1)
 -- ============================================================================
 -- 用法：Supabase 控制台 → SQL Editor → New query → 全文粘贴本文件 → Run。
 -- 本文件可重复执行（幂等）；重复执行不会清空数据。
@@ -59,7 +59,7 @@ create table if not exists public.profiles (
 );
 
 comment on table public.profiles is
-	'轻学账号资料：每个 auth.users 一行，由 on_auth_user_created 触发器自动创建。用户只能读写自己的行。';
+	'LearnHarness 非官方二创版账号资料：每个 auth.users 一行，由 on_auth_user_created 触发器自动创建。用户只能读写自己的行。';
 comment on column public.profiles.id is '与 auth.users.id 相同；RLS 以 auth.uid() 绑定。';
 comment on column public.profiles.email is '注册时的邮箱快照（展示用）；权威邮箱以 /auth/v1/user 为准。';
 comment on column public.profiles.display_name is '昵称；注册时取 raw_user_meta_data.display_name，缺省取邮箱 @ 前部分。';
@@ -99,7 +99,7 @@ create table if not exists public.sync_records (
 );
 
 comment on table public.sync_records is
-	'轻学同步记录：按 (user_id, collection, record_id) 唯一；LWW 以 client_updated_at 比较，服务端时间只用于诊断。删除用 deleted=true 的 tombstone，不物理删除。';
+	'LearnHarness 非官方二创版同步记录：按 (user_id, collection, record_id) 唯一；LWW 以 client_updated_at 比较，服务端时间只用于诊断。删除用 deleted=true 的 tombstone，不物理删除。';
 comment on column public.sync_records.user_id is '记录所属用户；默认 auth.uid()，RLS 强制 user_id = auth.uid()。';
 comment on column public.sync_records.collection is '同步集合：desktop.chat / desktop.settings / desktop.graph / android.session / android.note / android.settings / shared.conversation / account.secrets 等。';
 comment on column public.sync_records.record_id is '集合内记录 id：chat.id / session.id / note.id / settings / 相对路径 / canonical id 等。';

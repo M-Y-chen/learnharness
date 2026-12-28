@@ -82,7 +82,7 @@ afterEach(async () => { await act(async () => root?.unmount()); host?.remove(); 
 test("Providers is the first/default page; General closes the native group before Core/Community plugins", () => {
  const html = renderToStaticMarkup(<SettingsDialogBody onClose={() => {}} />);
  const ids = [...html.matchAll(/data-testid="settings-nav-([^"]+)"/g)].map((m) => m[1]);
- // "account" (Qingxue account & sync) is the last built-in section, before
+ // "account" (account & sync) is the last built-in section, before
  // the plugin groups; everything else keeps its original position.
  assert.deepEqual(ids, ["keys", "agent", "appearance", "graph", "keyboard", "general", "account", "core-plugins", "plugins"]);
  assert.match(html, /settings-nav-keys[^>]*aria-current="true"/);

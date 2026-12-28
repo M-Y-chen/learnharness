@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — end-to-end encrypted API-key vault (browser-safe).
+ * Account cloud — end-to-end encrypted API-key vault (browser-safe).
  *
  * Wire-compatible with Android (BRIEF §2.6 / lead-confirmed contract):
  *

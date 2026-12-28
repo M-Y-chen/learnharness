@@ -1,4 +1,4 @@
-# 轻学桌面（Windows/Web）账号与云同步 — 实现与安全说明
+# LearnHarness 非官方二创版 桌面（Windows/Web）账号与云同步 — 实现与安全说明
 
 > 对应任务：task-17（desktop-account）。契约以 `docs/account-sync-architecture.md` 与 `supabase/schema.sql` 为准；用户建项目与 SQL 步骤见 `docs/account-sync-setup.md`。本文只描述桌面/Web 客户端的实现、配置、测试与安全边界。  
 > 更新：2026-12-27。真实 Supabase 项目 E2E 待 lead 提供 URL + anon/publishable key 后执行（见 §12）。
@@ -86,7 +86,7 @@ Electron 与 UI：
    node scripts/account-config.mjs --from-env     # 写 lib/account/public-config.json（仅公共值）
    node scripts/account-config.mjs --check        # 只显示“configured/未配置 + URL + key 类型”，不打印 key
    ```
-   `lib/account/public-config.json` 被 `lib/account/config.ts` 静态 import，会被 Next/Turbopack 同时打进渲染端与 standalone 服务端；因此 `next build` 后用清空 env 的进程启动 `dist/win-unpacked` 仍能读取配置。当前仓库内写入的是官方发布构建使用的真实项目公共配置（Project URL + `sb_publishable_…`，二者按 Supabase 设计就是随客户端公开的；数据由 RLS 保护，**不包含** `service_role`、数据库密码或任何用户密钥）。使用自己的 Supabase 项目时用上面的 `--from-env` 覆盖；无账号后端需求时可用 `--clear` 恢复空模板。
+   `lib/account/public-config.json` 被 `lib/account/config.ts` 静态 import，会被 Next/Turbopack 同时打进渲染端与 standalone 服务端；因此 `next build` 后用清空 env 的进程启动 `dist/win-unpacked` 仍能读取配置。当前仓库内写入的是本二创版发布构建使用的真实项目公共配置（Project URL + `sb_publishable_…`，二者按 Supabase 设计就是随客户端公开的；数据由 RLS 保护，**不包含** `service_role`、数据库密码或任何用户密钥）。使用自己的 Supabase 项目时用上面的 `--from-env` 覆盖；无账号后端需求时可用 `--clear` 恢复空模板。
 3. 兜底：若渲染端构建期配置为空，Provider 会请求同源 `/api/account/config`（服务端按运行时 env → 嵌入 JSON 的顺序解析）再尝试；仍为空则 UI 显示「此版本未配置账号服务」，本地功能不受影响。
 
 脚本与运行时都会拒绝：`sb_secret_…`、JWT `role: service_role`、无时区/非 https URL（`http://localhost|127.0.0.1` 仅本地开发允许）。**绝不使用或接受 `service_role` / 数据库密码**。
@@ -278,7 +278,7 @@ npx tsx --test tests/account-auth.test.ts tests/account-canonical.test.ts tests/
 
 准备：按 `docs/account-sync-setup.md` 建项目、关闭 Confirm email、执行 `supabase/schema.sql`，取得 Project URL + anon/publishable key；`node scripts/account-config.mjs --from-env`；`npm run build` 后打包/运行桌面应用（或 `npm run dev` + 浏览器）。真实 E2E 需验证（对应 architecture §10.3）：
 
-1. **配置嵌入**：清空终端的 `NEXT_PUBLIC_*` 环境变量后启动 `dist/win-unpacked/Qingxue.exe`（或 standalone server），账号 UI 显示已配置、可注册/登录；`curl http://127.0.0.1:<port>/api/account/config` 返回 configured=true（仅本机验证用，勿公开此端口）。
+1. **配置嵌入**：清空终端的 `NEXT_PUBLIC_*` 环境变量后启动 `dist/win-unpacked/Qingxue.exe`（EXE 文件名为保留技术标识；或 standalone server），账号 UI 显示已配置、可注册/登录；`curl http://127.0.0.1:<port>/api/account/config` 返回 configured=true（仅本机验证用，勿公开此端口）。
 2. **注册/登录/退出/资料**：注册 A（昵称）→ 自动登录或提示确认邮箱（应已关闭 Confirm email）；登录错误密码 → 中文错误；修改昵称 → profiles 更新且其他设备可见；退出 → 本机数据保留。
 3. **首次合并**：A 先在本机积累会话/设置/图谱/API Key → 登录 → 出现合并确认 → 合并后检查云端 `desktop.chat`、`desktop.settings`、`desktop.graph`、`shared.conversation`、`account.secrets`；`sources.json`/`fileAccess`/`prompts`/绑定 nonce/明文 Key 不在云端；Supabase 表里 `account.secrets.payload` 只有信封密文；`data/.account-sync.json` 绑定 A。
 4. **新设备/新目录恢复**：换 `--user-data-dir`（或另一台电脑/新 `LH_DATA_DIR`）登录 A → 不弹合并提示（无本机数据）→ 拉回会话/设置/图谱/云端会话列表；设置应用后提示重新加载；`sources.json` 不在本机生成；API Key 显示锁定 → 输入同步口令 → 恢复本机 auth.json 且不产生新 vault 推送。
@@ -329,7 +329,7 @@ npx tsx --test tests/account-auth.test.ts tests/account-canonical.test.ts tests/
 ```md
 ### 账号与云同步（可选）
 
-轻学支持使用你自己的 Supabase 项目在多台电脑与安卓设备之间同步（本地优先：不登录也能完整使用）。
+LearnHarness 非官方二创版支持使用你自己的 Supabase 项目在多台电脑与安卓设备之间同步（本地优先：不登录也能完整使用）。
 
 - 在「设置 → 账号与同步」或侧栏底部账号入口注册/登录（邮箱 + 密码 + 昵称）。
 - 同步内容：会话（含题卡/计划/作答）、非敏感设置、知识图谱文本快照（不含本机来源路径），以及跨端只读「云端会话」。本机文件路径、自定义提示词覆盖、OAuth 凭据和登录密码不会上传。

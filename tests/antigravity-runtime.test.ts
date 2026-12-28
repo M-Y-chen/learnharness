@@ -1170,7 +1170,7 @@ for (const kind of ["denied", "denied then reply", "different session", "denied 
 		const successful = kind === "denied then reply" || kind === "denied after real read";
 		assert.equal(assistant.stopReason, successful ? "stop" : "error");
 		if (kind === "denied") {
-			assert.match(assistant.errorMessage ?? "", /stopped without replying after requesting a tool Qingxue couldn.t approve/);
+			assert.match(assistant.errorMessage ?? "", /stopped without replying after requesting a tool this unofficial build couldn.t approve/);
 			assert.doesNotMatch(assistant.errorMessage ?? "", /private-fixture-/);
 		} else if (kind === "denied then native error") assert.equal(assistant.errorMessage, "Antigravity did not complete the request");
 		else if (kind === "denied then bad close") assert.equal(assistant.errorMessage, "Antigravity did not acknowledge native session close");

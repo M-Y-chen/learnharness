@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — settings sanitization for `desktop.settings` (pure).
+ * Account cloud — settings sanitization for `desktop.settings` (pure).
  *
  * Only explicit user preferences sync. Defence in depth on top of the
  * settings schema (which already keeps secrets out):

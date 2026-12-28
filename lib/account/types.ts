@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — shared data shapes (browser-safe, no IO).
+ * Account cloud — shared data shapes (browser-safe, no IO).
  *
  * The wire contract lives in docs/account-sync-architecture.md and
  * supabase/schema.sql; these types mirror it for the desktop client.

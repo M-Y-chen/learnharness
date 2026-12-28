@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 
 import {
-	checkVersion, expectedAssets, feedExpectations, isPlainAssetName, normalizeReleasePages,
+	checkReleaseTag, checkVersion, expectedAssets, feedExpectations, isPlainAssetName, normalizeReleasePages,
 	parseReleases, selectDraft, verifyAssets, verifyConfigAssumptions, verifyMetadataFiles,
 	type ReleaseAsset, type ReleaseRecord,
 } from "../scripts/verify-release.ts";
@@ -34,12 +34,13 @@ function asset(id: number, name: string, overrides: Partial<ReleaseAsset> = {}):
 	return { id, name, size: 5000, state: "uploaded", ...overrides };
 }
 
-/** The complete, healthy 11-asset draft for a version. */
-function healthyRelease(version: string, tagForm: "v" | "bare" = "v"): ReleaseRecord {
+/** The complete, healthy 11-asset draft for a version. `tag` overrides the
+ *  default v<version> / bare-<version> tag spelling (e.g. a suffix tag). */
+function healthyRelease(version: string, tagForm: "v" | "bare" = "v", tag?: string): ReleaseRecord {
 	const e = expectedAssets(version);
 	return {
 		id: 42,
-		tag_name: tagForm === "v" ? `v${version}` : version,
+		tag_name: tag ?? (tagForm === "v" ? `v${version}` : version),
 		draft: true,
 		assets: e.files.map((name, index) => asset(1000 + index, name)),
 	};
@@ -66,14 +67,14 @@ function healthyFeeds(version: string, release: ReleaseRecord): Record<string, s
 describe("release gate — expected asset inventory", () => {
 	it("is exactly the 11 verified builder outputs for the version", () => {
 		assert.deepEqual(expectedAssets(VERSION).files, [
-			"Qingxue-0.2.0-arm64.dmg",
-			"Qingxue-0.2.0-arm64-mac.zip",
-			"Qingxue-0.2.0-x64-setup.exe",
-			"Qingxue-0.2.0-x86_64.AppImage",
-			"Qingxue-0.2.0-amd64.deb",
-			"Qingxue-0.2.0-arm64.dmg.blockmap",
-			"Qingxue-0.2.0-arm64-mac.zip.blockmap",
-			"Qingxue-0.2.0-x64-setup.exe.blockmap",
+			"LearnHarness-unofficial-0.2.0-arm64.dmg",
+			"LearnHarness-unofficial-0.2.0-arm64.zip",
+			"LearnHarness-unofficial-0.2.0-x64-setup.exe",
+			"LearnHarness-unofficial-0.2.0-x86_64.AppImage",
+			"LearnHarness-unofficial-0.2.0-amd64.deb",
+			"LearnHarness-unofficial-0.2.0-arm64.dmg.blockmap",
+			"LearnHarness-unofficial-0.2.0-arm64.zip.blockmap",
+			"LearnHarness-unofficial-0.2.0-x64-setup.exe.blockmap",
 			"latest-mac.yml",
 			"latest.yml",
 			"latest-linux.yml",
@@ -86,6 +87,17 @@ describe("release gate — expected asset inventory", () => {
 		assert.ok(!checkVersion("1.2").ok);
 		assert.ok(!checkVersion("0.2.0 ; rm -rf").ok);
 		assert.ok(!checkVersion(undefined).ok);
+	});
+
+	it("allows only the plain v<version> tag plus the unofficial / historical-zh suffix tags", () => {
+		for (const tag of ["v0.2.0", "v0.2.0-unofficial.1", "v0.2.0-unofficial.12", "v0.2.0-zh.1"]) {
+			assert.ok(checkReleaseTag(tag, "0.2.0").ok, tag);
+		}
+		for (const bad of ["0.2.0", "v0.2.0-unofficial", "v0.2.0-unofficial.", "v0.2.0-unofficial.x", "v0.2.0-unofficial.1.2",
+			"v0.2.0-unofficial.1-extra", "v0.2.0-OTHER.1", "v0.2.0-hotfix.1", "v0.2.0-zh", "v0.2.0+meta", "v0.2.1-unofficial.1", "", undefined]) {
+			assert.equal(checkReleaseTag(bad, "0.2.0").ok, false, String(bad));
+		}
+		assert.ok(checkReleaseTag("v1.2.3-beta.1-unofficial.2", "1.2.3-beta.1").ok, "semver prerelease versions keep working");
 	});
 });
 
@@ -145,6 +157,19 @@ describe("release gate — draft selection (fail-closed, existing tag matching)"
 		assert.ok(!selection.ok);
 		assert.match(selection.errors.join("\n"), /2 releases match/);
 	});
+
+	it("selects a suffix-tagged unofficial draft and never falls back to the plain-version draft", () => {
+		const suffixTag = `v${VERSION}-unofficial.1`;
+		const bareSuffix = `${VERSION}-unofficial.1`;
+		const selection = selectDraft([healthyRelease(VERSION, "v", suffixTag)], suffixTag, VERSION);
+		assert.ok(selection.ok && selection.release.id === 42 && selection.warnings.length === 0);
+		const bareSelection = selectDraft([healthyRelease(VERSION, "bare", bareSuffix)], suffixTag, VERSION);
+		assert.ok(bareSelection.ok && bareSelection.warnings.length === 1);
+		assert.match(bareSelection.warnings[0]!, /unprefixed tag "0\.2\.0-unofficial\.1"/);
+		const plain = selectDraft([healthyRelease(VERSION)], suffixTag, VERSION);
+		assert.ok(!plain.ok, "a draft for v0.2.0 must not satisfy v0.2.0-unofficial.1");
+		assert.match(plain.errors.join("\n"), /no release matches/);
+	});
 });
 
 describe("release gate — packaging-config drift guard", () => {
@@ -161,6 +186,7 @@ describe("release gate — packaging-config drift guard", () => {
 		["linux artifactName", (config) => { (config.linux as Record<string, unknown>).artifactName = "${name}-${version}-${arch}.${ext}"; }],
 		["win artifactName", (config) => { (config.win as Record<string, unknown>).artifactName = "${productName}-${version}-setup.${ext}"; }],
 		["mac artifactName", (config) => { (config.mac as Record<string, unknown>).artifactName = "${productName}-${version}.${ext}"; }],
+		["dmg artifactName", (config) => { (config.dmg as Record<string, unknown>).artifactName = "${productName}-${version}-${arch}.${ext}"; }],
 		["top-level artifactName", (config) => { config.artifactName = "${name}-${version}.${ext}"; }],
 		["productName", (config) => { config.productName = "learnharness"; }],
 		["mac targets", (config) => { (config.mac as Record<string, unknown>).target = [{ target: "dmg", arch: ["arm64"] }]; }],
@@ -186,11 +212,11 @@ describe("release gate — asset inventory", () => {
 	it("passes a complete draft and names every deviation", () => {
 		assert.ok(verifyAssets(healthyRelease(VERSION), expectedAssets(VERSION)).ok);
 		const release = healthyRelease(VERSION);
-		release.assets = release.assets.filter((entry) => entry.name !== "Qingxue-0.2.0-x64-setup.exe.blockmap");
-		release.assets.push(asset(9999, "Qingxue-0.2.0-x64.AppImage"));
-		release.assets.push(asset(9998, "Qingxue-0.1.0-x64-setup.exe"));
-		release.assets.push(asset(9997, "Qingxue-0.2.0-arm64.dmg", { size: 0 }));
-		release.assets.push(asset(9996, "Qingxue-0.2.0-arm64.dmg", { state: "starter" }));
+		release.assets = release.assets.filter((entry) => entry.name !== "LearnHarness-unofficial-0.2.0-x64-setup.exe.blockmap");
+		release.assets.push(asset(9999, "LearnHarness-unofficial-0.2.0-x64.AppImage"));
+		release.assets.push(asset(9998, "LearnHarness-unofficial-0.1.0-x64-setup.exe"));
+		release.assets.push(asset(9997, "LearnHarness-unofficial-0.2.0-arm64.dmg", { size: 0 }));
+		release.assets.push(asset(9996, "LearnHarness-unofficial-0.2.0-arm64.dmg", { state: "starter" }));
 		const verdict = verifyAssets(release, expectedAssets(VERSION));
 		assert.ok(!verdict.ok);
 		const joined = verdict.errors.join("\n");
@@ -205,7 +231,7 @@ describe("release gate — asset inventory", () => {
 
 describe("release gate — updater reference hygiene", () => {
 	it("accepts bare asset names only", () => {
-		assert.ok(isPlainAssetName("Qingxue-0.2.0-arm64.dmg"));
+		assert.ok(isPlainAssetName("LearnHarness-unofficial-0.2.0-arm64.dmg"));
 		for (const bad of ["", ".", "..", "../LearnHarness.zip", "dist/LearnHarness.zip", "https://evil.example/app.zip",
 			"http://evil.example/app.zip", "file:///etc/passwd", "C:\\app.zip", "~x/app.zip", "app.zip?q=1", "app.zip#x"]) {
 			assert.equal(isPlainAssetName(bad), false, bad);
@@ -257,8 +283,8 @@ describe("release gate — update feeds", () => {
 		}, /is not a bare asset name/],
 		["reference to an asset the release does not hold", (feeds) => {
 			const e = expectedAssets(VERSION);
-			feeds["latest.yml"] = feeds["latest.yml"]!.replace(`url: ${e.win.exe}`, "url: Qingxue-0.1.0-x64-setup.exe");
-		}, /references "Qingxue-0\.1\.0-x64-setup\.exe" which is not an asset/],
+			feeds["latest.yml"] = feeds["latest.yml"]!.replace(`url: ${e.win.exe}`, "url: LearnHarness-unofficial-0.1.0-x64-setup.exe");
+		}, /references "LearnHarness-unofficial-0\.1\.0-x64-setup\.exe" which is not an asset/],
 		["size disagreeing with the uploaded asset", (feeds) => {
 			const e = expectedAssets(VERSION);
 			feeds["latest.yml"] = feeds["latest.yml"]!.replace("size: 5000", "size: 4999");
@@ -276,7 +302,7 @@ describe("release gate — update feeds", () => {
 			feeds["latest-mac.yml"] = feeds["latest-mac.yml"]!.replace(`path: ${e.mac.zip}`, `path: ${e.mac.dmg}`);
 		}, /top-level path is/],
 		["mac legacy sha512 not matching files[0]", (feeds) => {
-			feeds["latest-mac.yml"] = feeds["latest-mac.yml"]!.replace(`sha512: ${sha512("Qingxue-0.2.0-arm64-mac.zip")}\nreleaseDate`, `sha512: ${sha512("tampered")}\nreleaseDate`);
+			feeds["latest-mac.yml"] = feeds["latest-mac.yml"]!.replace(`sha512: ${sha512("LearnHarness-unofficial-0.2.0-arm64.zip")}\nreleaseDate`, `sha512: ${sha512("tampered")}\nreleaseDate`);
 		}, /top-level sha512 does not match/],
 		["missing deb entry in latest-linux.yml", (feeds) => {
 			const e = expectedAssets(VERSION);
@@ -379,9 +405,9 @@ describe("release gate — CLI (offline, repo config)", () => {
 		});
 	}
 
-	function workspace(tagForm: "v" | "bare" = "v", version = VERSION) {
+	function workspace(tagForm: "v" | "bare" = "v", version = VERSION, tag?: string) {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), "lh-release-gate-"));
-		const release = healthyRelease(version, tagForm);
+		const release = healthyRelease(version, tagForm, tag);
 		fs.writeFileSync(path.join(root, "releases.json"), JSON.stringify([release]));
 		fs.mkdirSync(path.join(root, "metadata"));
 		for (const [name, content] of Object.entries(healthyFeeds(version, release))) {
@@ -424,8 +450,8 @@ describe("release gate — CLI (offline, repo config)", () => {
 		const { root } = workspace();
 		try {
 			const release = healthyRelease(VERSION);
-			release.assets = release.assets.filter((entry) => entry.name !== `Qingxue-${VERSION}-arm64.dmg.blockmap`);
-			release.assets.push(asset(9999, "Qingxue-0.1.0-x64-setup.exe"));
+			release.assets = release.assets.filter((entry) => entry.name !== `LearnHarness-unofficial-${VERSION}-arm64.dmg.blockmap`);
+			release.assets.push(asset(9999, "LearnHarness-unofficial-0.1.0-x64-setup.exe"));
 			fs.writeFileSync(path.join(root, "releases.json"), JSON.stringify([release]));
 			const result = run(["verify", path.join(root, "releases.json"), path.join(root, "metadata"), "--tag", TAG]);
 			assert.equal(result.status, 1);
@@ -459,6 +485,43 @@ describe("release gate — CLI (offline, repo config)", () => {
 			const result = run(["verify", path.join(root, "releases.json"), path.join(root, "metadata"), "--tag", `v${futureVersion}`], root);
 			assert.equal(result.status, 0, String(result.stderr));
 			assert.ok(result.stdout.includes(`OK: draft for v${futureVersion} is complete`));
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("verify accepts the unofficial suffix tag for the current version", () => {
+		const suffixTag = `v${VERSION}-unofficial.1`;
+		const { root } = workspace("v", VERSION, suffixTag);
+		try {
+			const result = run(["verify", path.join(root, "releases.json"), path.join(root, "metadata"), "--tag", suffixTag]);
+			assert.equal(result.status, 0, String(result.stderr));
+			assert.match(result.stdout, /11\/11 expected files present/);
+			assert.ok(result.stdout.includes(`OK: draft for ${suffixTag} is complete`));
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("verify does not let a plain-version draft satisfy the unofficial suffix tag", () => {
+		const suffixTag = `v${VERSION}-unofficial.1`;
+		const { root } = workspace();
+		try {
+			const result = run(["verify", path.join(root, "releases.json"), path.join(root, "metadata"), "--tag", suffixTag]);
+			assert.equal(result.status, 1);
+			assert.match(result.stderr, /no release matches/);
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("verify rejects an unrecognized tag suffix (no arbitrary release tags)", () => {
+		const { root } = workspace();
+		try {
+			const result = run(["verify", path.join(root, "releases.json"), path.join(root, "metadata"), "--tag", `${TAG}-hotfix.1`]);
+			assert.equal(result.status, 1);
+			assert.match(result.stderr, /does not equal "v" \+ package\.json version/);
+			assert.match(result.stderr, /-unofficial\.<digits>/);
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });
 		}

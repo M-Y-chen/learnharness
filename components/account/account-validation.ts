@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — client-side form validation (pure, browser-safe).
+ * Account cloud — client-side form validation (pure, browser-safe).
  * Returns stable codes; the UI maps them to localized copy with static t()
  * calls (lib/i18n/zh-CN/account.json). Server-side rules remain authoritative.
  */

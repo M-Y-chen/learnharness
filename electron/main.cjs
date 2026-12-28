@@ -1,12 +1,16 @@
 /**
- * 轻学 Qingxue — the Electron shell.
+ * LearnHarness 非官方二创版 — the Electron shell.
  *
- * Brand (rebrand 2026-12-27): this is the independent 轻学 fork of
- * LearnHarness (AGPL-3.0). PRODUCT_NAME = "Qingxue" drives the OS identity
- * (app.name, userData, window title, EXE/app name), while Chinese UI reads
- * 轻学. Upstream attribution lives in README/LICENSE and the About panel.
- * Internal LH_* env vars, IPC channels, data file names and package
- * identifiers are kept for compatibility and are NOT product branding.
+ * Brand (2026-12-28: upstream name + icon restored): this is the UNOFFICIAL
+ * derivative of LearnHarness by Amos Blomqvist (AGPL-3.0). PRODUCT_NAME =
+ * "LearnHarness 非官方二创版" drives the visible display name (window title,
+ * native menu, About, notifications). APP_INTERNAL_NAME = "Qingxue" is a
+ * RETAINED technical identity: it feeds app.setName, which keeps userData at
+ * %APPDATA%\Qingxue so existing data keeps working. appId
+ * com.mychen.qingxue, package name "qingxue", EXE Qingxue.exe and
+ * .account-sync.json are retained identifiers too, not product branding.
+ * Upstream attribution lives in README/LICENSE and the About panel. Internal
+ * LH_* env vars, IPC channels and data file names are kept for compatibility.
  *
  * What this process is and is not:
  *   IS:  a thin launcher + security guard around the app's real server —
@@ -56,26 +60,31 @@ const path = require("node:path");
 // renderer owns the number; this is the IPC widen target).
 const SIDEBAR_AUTOCLOSE = 928;
 
-/** OS / technical identity (ASCII-safe): app.name, userData, window title. */
-const PRODUCT_NAME = "Qingxue";
+/** User-visible display name: window title, menu, About, notifications. */
+const PRODUCT_NAME = "LearnHarness 非官方二创版";
+/** Retained internal app name: app.setName → userData %APPDATA%\Qingxue (and
+ *  the dev profile suffix "Qingxue-dev"). Never shown as the product name. */
+const APP_INTERNAL_NAME = "Qingxue";
 /** Chinese user-facing brand shown in the zh-CN menu and About panel. */
-const BRAND_NAME_ZH = "轻学";
+const BRAND_NAME_ZH = PRODUCT_NAME;
 /** Must match electron-builder.yml appId (NSIS shortcut AUMID on Windows). */
 const APP_ID = "com.mychen.qingxue";
-/** Factual upstream attribution — 轻学 is an independent derivative. */
+/** Factual upstream attribution — this is an unofficial derivative. */
 const UPSTREAM_URL = "https://github.com/amosblomqvist/learnharness";
 
 // APP NAME → userData: the profile dir is exactly "Qingxue" in dev AND
-// packaged — a NEW directory that never reads/writes the official
-// LearnHarness app's "%APPDATA%\LearnHarness" data. Packaged Electron would
-// otherwise derive it from package.json "name" ("qingxue", which also keeps
-// the NSIS install dir at %LOCALAPPDATA%\Programs\qingxue); productName
-// metadata alone doesn't reach app.name.
+// packaged — a RETAINED technical identity (2026-12-27 rename) so existing
+// data under %APPDATA%\Qingxue keeps working, and it never reads/writes the
+// official LearnHarness app's "%APPDATA%\LearnHarness" data. Packaged Electron
+// would otherwise derive it from package.json "name" ("qingxue", which also
+// keeps the NSIS install dir at %LOCALAPPDATA%\Programs\qingxue); productName
+// metadata alone doesn't reach app.name. The display name is PRODUCT_NAME,
+// never app.name.
 // Must run before the LH_DEV_URL suffix below — dev becomes "Qingxue-dev".
-app.setName(PRODUCT_NAME);
+app.setName(APP_INTERNAL_NAME);
 // Windows toast/notification identity: match the NSIS shortcut AUMID
 // (electron-builder derives it from appId), so notifications and the taskbar
-// group under 轻学 / Qingxue instead of the official LearnHarness app.
+// group under this app instead of the official LearnHarness app.
 if (process.platform === "win32") app.setAppUserModelId?.(APP_ID);
 const AUTH_FILE = () => path.join(app.getPath("userData"), "auth.json");
 const DATA_DIR = () => path.join(app.getPath("userData"), "data");
@@ -361,9 +370,9 @@ function createWindow(url, beforeLoad) {
 		width: 1440,
 		height: 900,
 		title: PRODUCT_NAME,
-		// The packaged app takes its icon from the EXE/desktop entry (new
-		// book+star artwork); the development shell uses the same PNG so the
-		// taskbar never shows Electron's default or the upstream mark.
+		// The packaged app takes its icon from the EXE/desktop entry (the
+		// upstream LearnHarness spiral + "非官方" badge); the development shell
+		// uses the same PNG so the taskbar never shows Electron's default icon.
 		...(!app.isPackaged && process.platform !== "darwin" ? { icon: path.join(__dirname, "..", "build", "icon.png") } : {}),
 		// Merged chrome (owner, 2026-09-17): the system title bar is gone;
 		// the app's own 60px header bands ARE the title bar. The traffic
@@ -695,12 +704,12 @@ function menuLocalization() {
 
 /** Factual upstream attribution shown in the About surface (never a product
  *  name). Kept bilingual here: electron/i18n-zh.json owns the menu labels,
- *  this legal line is new brand copy and is not in the upstream catalog. */
+ *  this legal line is fork copy and is not in the upstream catalog. */
 function aboutAttribution(locale) {
 	const zh = locale === "zh-CN";
 	return zh
-		? `轻学 Qingxue 是基于 Amos Blomqvist 的 LearnHarness（AGPL-3.0）的独立衍生作品，非官方版本，不受上游项目背书。\n\n上游项目：${UPSTREAM_URL}\n许可证：GNU AGPL-3.0`
-		: `Qingxue is an independent derivative of LearnHarness by Amos Blomqvist (AGPL-3.0). It is unofficial and not affiliated with or endorsed by the upstream project.\n\nUpstream: ${UPSTREAM_URL}\nLicense: GNU AGPL-3.0`;
+		? `LearnHarness 非官方二创版是基于 Amos Blomqvist 的 LearnHarness（AGPL-3.0）的独立衍生作品。本作是非官方二创版，与上游项目没有隶属关系，也未获得其背书；上游名称、图标与官方发布归其作者所有。\n\n上游项目：${UPSTREAM_URL}\n许可证：GNU AGPL-3.0`
+		: `LearnHarness 非官方二创版 (this unofficial build) is an independent derivative of LearnHarness by Amos Blomqvist (AGPL-3.0). It is an unofficial fan build, not affiliated with or endorsed by the upstream project; the upstream name, icon and official releases belong to their author.\n\nUpstream: ${UPSTREAM_URL}\nLicense: GNU AGPL-3.0`;
 }
 
 /** About surface. macOS uses the native panel (configured in installMenu);
@@ -727,14 +736,14 @@ function showAboutDialog() {
 function installMenu() {
 	const { locale, t } = menuLocalization();
 	const zh = locale === "zh-CN";
-	// 轻学 in Chinese UI; Qingxue in English UI / OS identity.
+	// The display name in both UI languages; app.name stays APP_INTERNAL_NAME.
 	const brand = zh ? BRAND_NAME_ZH : PRODUCT_NAME;
 	// Native About panel (macOS; also Linux where supported): name + factual
 	// attribution. Windows gets the dialog below instead.
 	app.setAboutPanelOptions?.({
 		applicationName: brand,
 		applicationVersion: app.getVersion?.() ?? "",
-		copyright: `AGPL-3.0 · Based on LearnHarness by Amos Blomqvist`,
+		copyright: `LearnHarness 非官方二创版 · AGPL-3.0 · Based on LearnHarness by Amos Blomqvist`,
 		credits: aboutAttribution(locale),
 		website: UPSTREAM_URL,
 	});
@@ -966,10 +975,10 @@ async function main() {
 		const fromFirstWindow = event => !firstWindow.isDestroyed() && event.sender === firstWindow.webContents &&
 			trustedSender(event, new URL(url).origin, BrowserWindow);
 		let messages;
-		// 轻学 rebrand: the packaged app's startup announcement feed
+		// Fork: the packaged app's startup announcement feed
 		// (electron/startup-messages.cjs, learnharness.ai) promotes the official
 		// LearnHarness product and its download links. It is disabled by
-		// default so a new-brand window never shows upstream branding; a
+		// default so this unofficial build never shows upstream announcements; a
 		// maintainer can opt back in explicitly with LH_ENABLE_UPSTREAM_FEED=1
 		// and is then responsible for the upstream content shown.
 		if (app.isPackaged && !devUrl && process.env.LH_ENABLE_UPSTREAM_FEED === "1") {

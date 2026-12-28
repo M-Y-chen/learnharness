@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — per-record three-way LWW merge rules (pure).
+ * Account cloud — per-record three-way LWW merge rules (pure).
  *
  * Every synced record (chat, settings, graph text file, canonical
  * conversation) follows the same rule set. The server applies last-writer-

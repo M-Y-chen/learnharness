@@ -1,6 +1,6 @@
-# 轻学账号云同步 — Supabase 后端
+# LearnHarness 非官方二创版 账号云同步 — Supabase 后端
 
-本目录是「轻学 Qingxue」账号云同步的 Supabase 后端（PostgreSQL schema + RLS + RPC）与验证工具。**面向维护者/开发者**；非技术用户请直接看 [`docs/account-sync-setup.md`](../docs/account-sync-setup.md)（建项目、关闭 Confirm email、粘贴 SQL、测试账号）。
+本目录是「LearnHarness 非官方二创版」账号云同步的 Supabase 后端（PostgreSQL schema + RLS + RPC）与验证工具。**面向维护者/开发者**；非技术用户请直接看 [`docs/account-sync-setup.md`](../docs/account-sync-setup.md)（建项目、关闭 Confirm email、粘贴 SQL、测试账号）。
 
 - 契约与同步算法：[`docs/account-sync-architecture.md`](../docs/account-sync-architecture.md)（客户端实现以它为准）
 - 建项目步骤：[`docs/account-sync-setup.md`](../docs/account-sync-setup.md)

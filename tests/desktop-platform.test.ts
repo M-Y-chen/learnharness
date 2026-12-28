@@ -1,5 +1,6 @@
 /** Platform window chrome + packaging policy, without launching Electron. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -246,7 +247,7 @@ describe("desktop window chrome", () => {
 	});
 });
 
-describe("Qingxue brand identity", () => {
+describe("LearnHarness 非官方二创版 brand identity (retained Qingxue technical identity)", () => {
 	/** Boot the real shell source with a recording Electron stub, install the
 	 * native menu, and expose what the OS and the About surface would see. */
 	function brandFixture(platform: string, env: Record<string, string> = {}) {
@@ -304,54 +305,56 @@ describe("Qingxue brand identity", () => {
 		return { appName, appUserModelId, aboutOptions, menu, dialogCalls, restore, run: (code: string) => runInNewContext(code, context) };
 	}
 
-	it("the OS identity, userData name, window title and EXE/AUMID are Qingxue — never the upstream product name", () => {
+	it("keeps app.setName / AUMID as the retained Qingxue technical identity while the window title is the display name", () => {
 		const win = brandFixture("win32");
 		const mac = brandFixture("darwin");
 		try {
-			assert.equal(win.appName, "Qingxue", "app.setName drives %APPDATA%\\Qingxue");
-			assert.equal(win.appUserModelId, "com.mychen.qingxue", "no shared Windows notification identity with official LearnHarness");
+			assert.equal(win.appName, "Qingxue", "app.setName keeps userData at %APPDATA%\\Qingxue (retained technical identity)");
+			assert.equal(win.appUserModelId, "com.mychen.qingxue", "retained appId; no shared Windows notification identity with official LearnHarness");
 			assert.equal(mac.appName, "Qingxue");
 			assert.equal(mac.appUserModelId, undefined, "Windows-only AUMID");
-			assert.equal(windowOptions("win32").title, "Qingxue");
-			assert.equal(windowOptions("darwin").title, "Qingxue");
+			assert.equal(windowOptions("win32").title, "LearnHarness 非官方二创版");
+			assert.equal(windowOptions("darwin").title, "LearnHarness 非官方二创版");
 		} finally {
 			win.restore();
 			mac.restore();
 		}
 	});
 
-	it("English chrome shows Qingxue and the About surface carries the upstream attribution", async () => {
+	it("English chrome shows the display name and the About surface carries the upstream attribution", async () => {
 		const en = brandFixture("win32");
 		try {
-			assert.equal(en.menu[0]?.label, "Qingxue");
-			assert.equal(en.menu[0]?.submenu?.[0]?.label, "About Qingxue");
+			assert.equal(en.menu[0]?.label, "LearnHarness 非官方二创版");
+			assert.equal(en.menu[0]?.submenu?.[0]?.label, "About LearnHarness 非官方二创版");
 			assert.equal(en.menu[0]?.submenu?.find(item => item.role === "quit")?.role, "quit", "English keeps Electron's native role labels");
 			assert.match(String(en.aboutOptions?.credits), /independent derivative of LearnHarness by Amos Blomqvist \(AGPL-3\.0\)/);
 			assert.match(String(en.aboutOptions?.credits), /not affiliated with or endorsed/);
+			assert.equal(en.aboutOptions?.applicationName, "LearnHarness 非官方二创版");
 			await en.run("showAboutDialog()");
 			const options = en.dialogCalls[0]?.[0] as { message: string; detail: string; title: string };
-			assert.equal(options.title, "About Qingxue");
-			assert.equal(options.message, "Qingxue 0.9.3");
+			assert.equal(options.title, "About LearnHarness 非官方二创版");
+			assert.equal(options.message, "LearnHarness 非官方二创版 0.9.3");
 			assert.match(options.detail, /amosblomqvist\/learnharness/);
+			assert.match(options.detail, /AGPL-3\.0/);
 		} finally {
 			en.restore();
 		}
 	});
 
-	it("Chinese chrome shows 轻学 while the About attribution still names LearnHarness as the upstream, unofficial source", async () => {
+	it("Chinese chrome shows the display name while the About attribution still names LearnHarness as the upstream, unofficial source", async () => {
 		const zh = brandFixture("win32", { LH_DEFAULT_LOCALE: "zh-CN" });
 		try {
-			assert.equal(zh.menu[0]?.label, "轻学");
-			assert.equal(zh.menu[0]?.submenu?.[0]?.label, "关于 轻学");
-			assert.equal(zh.menu[0]?.submenu?.find(item => item.label === "退出 轻学")?.role, "quit");
-			assert.equal(zh.menu[0]?.submenu?.find(item => item.label === "隐藏 轻学")?.role, "hide");
-			assert.equal(zh.aboutOptions?.applicationName, "轻学");
+			assert.equal(zh.menu[0]?.label, "LearnHarness 非官方二创版");
+			assert.equal(zh.menu[0]?.submenu?.[0]?.label, "关于 LearnHarness 非官方二创版");
+			assert.equal(zh.menu[0]?.submenu?.find(item => item.label === "退出 LearnHarness 非官方二创版")?.role, "quit");
+			assert.equal(zh.menu[0]?.submenu?.find(item => item.label === "隐藏 LearnHarness 非官方二创版")?.role, "hide");
+			assert.equal(zh.aboutOptions?.applicationName, "LearnHarness 非官方二创版");
 			assert.match(String(zh.aboutOptions?.credits), /LearnHarness（AGPL-3\.0）/);
 			assert.match(String(zh.aboutOptions?.credits), /非官方/);
 			await zh.run("showAboutDialog()");
 			const options = zh.dialogCalls[0]?.[0] as { message: string; detail: string; title: string };
-			assert.equal(options.title, "关于 轻学");
-			assert.equal(options.message, "轻学 0.9.3");
+			assert.equal(options.title, "关于 LearnHarness 非官方二创版");
+			assert.equal(options.message, "LearnHarness 非官方二创版 0.9.3");
 			assert.match(options.detail, /amosblomqvist\/learnharness/);
 		} finally {
 			zh.restore();
@@ -418,17 +421,36 @@ describe("desktop packaging policy", () => {
 		assert.equal(config.publish[0].repo, "learnharness");
 	});
 
-	it("deb has public maintainer metadata and a matching desktop identity", () => {
+	it("keeps the retained package name / .desktop identity and names the unofficial contributors as author", () => {
 		const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-		assert.equal(pkg.author.name, "Amos Blomqvist");
-		assert.equal(pkg.author.email, "255718537+amosblomqvist@users.noreply.github.com");
-		assert.equal(pkg.homepage, "https://github.com/amosblomqvist/learnharness");
-		assert.equal(pkg.desktopName, "qingxue.desktop", "new brand has its own Linux .desktop identity");
+		assert.equal(pkg.author.name, "LearnHarness 非官方二创版 contributors");
+		assert.equal(pkg.author.email, undefined);
+		assert.equal(pkg.homepage, "https://github.com/M-Y-chen/learnharness", "fork homepage, not the upstream project page");
+		assert.equal(pkg.desktopName, "qingxue.desktop", "retained Linux .desktop identity");
 		// electron-builder's NSIS APP_FILENAME (per-user install dir) is derived
 		// from package.json name, not productName. "qingxue" makes the fork
 		// install to %LOCALAPPDATA%\Programs\qingxue instead of over the
 		// official LearnHarness directory (…\Programs\learnharness).
-		assert.equal(pkg.name, "qingxue", "separate per-user install directory from official LearnHarness");
+		assert.equal(pkg.name, "qingxue", "retained package name → separate per-user install directory from official LearnHarness");
+		assert.equal(pkg.version, "0.9.3", "the unofficial release tag v0.9.3-unofficial.1 keeps version 0.9.3");
+	});
+
+	it("shows the restored display name while keeping the retained Qingxue technical identity", () => {
+		assert.equal(config.appId, "com.mychen.qingxue", "retained appId");
+		assert.equal(config.productName, "LearnHarness 非官方二创版");
+		assert.equal(config.win.executableName, "Qingxue", "EXE file name stays Qingxue.exe");
+		assert.equal(config.linux.executableName, "qingxue");
+		assert.equal(config.win.artifactName, "LearnHarness-unofficial-${version}-${arch}-setup.${ext}");
+		assert.equal(config.mac.artifactName, "LearnHarness-unofficial-${version}-${arch}.${ext}");
+		assert.equal(config.dmg.artifactName, "LearnHarness-unofficial-${version}-${arch}.${ext}");
+		assert.equal(config.linux.artifactName, "LearnHarness-unofficial-${version}-${arch}.${ext}");
+		assert.equal(config.nsis.oneClick, true);
+		assert.equal(config.nsis.perMachine, false, "oneClick per-user install dir comes from package name qingxue");
+		assert.equal(config.nsis.shortcutName, "LearnHarness 非官方二创版");
+		assert.equal(config.nsis.uninstallDisplayName, "LearnHarness 非官方二创版 ${version}");
+		assert.match(config.copyright, /LearnHarness © Amos Blomqvist \(AGPL-3\.0\)/);
+		assert.match(config.copyright, /LearnHarness 非官方二创版 contributors/);
+		assert.match(config.mac.extendInfo.NSMicrophoneUsageDescription, /^LearnHarness 非官方二创版/);
 	});
 });
 
@@ -488,11 +510,11 @@ describe("desktop release workflow", () => {
 	type Release = { id: number; tag_name: string; draft: boolean };
 
 	/** Execute the REAL action script with an in-memory GitHub API. */
-	async function prepareDraft(releases: Release[]) {
+	async function prepareDraft(releases: Release[], tag = "v0.3.0") {
 		const created: Record<string, unknown>[] = [];
 		const listReleases = () => {};
 		await runInNewContext(`(async () => { ${script} })()`, {
-			context: { repo: { owner: "test-owner", repo: "test-repo" }, ref: "refs/tags/v0.3.0" },
+			context: { repo: { owner: "test-owner", repo: "test-repo" }, ref: `refs/tags/${tag}` },
 			core: { info() {} },
 			github: {
 				paginate: async (method: unknown, options: unknown) => {
@@ -553,7 +575,7 @@ describe("desktop release workflow", () => {
 
 	it("creates exactly one unpublished draft when none matches", async () => {
 		assert.deepEqual(await prepareDraft([{ id: 9, tag_name: "v0.2.0", draft: false }]), [{
-			owner: "test-owner", repo: "test-repo", tag_name: "v0.3.0", name: "0.3.0", draft: true,
+			owner: "test-owner", repo: "test-repo", tag_name: "v0.3.0", name: "LearnHarness 非官方二创版 v0.3.0", draft: true,
 		}]);
 	});
 
@@ -572,5 +594,37 @@ describe("desktop release workflow", () => {
 			{ id: 10, tag_name: "v0.3.0", draft: true },
 			{ id: 11, tag_name: "v0.3.0", draft: true },
 		]), /Multiple releases match/);
+	});
+
+	it("handles the unofficial suffix tag: reuses its bare form but never a plain-version draft", async () => {
+		const suffixTag = "v0.9.3-unofficial.1";
+		assert.deepEqual(await prepareDraft([], suffixTag), [{
+			owner: "test-owner", repo: "test-repo", tag_name: suffixTag, name: `LearnHarness 非官方二创版 ${suffixTag}`, draft: true,
+		}]);
+		assert.deepEqual(await prepareDraft([{ id: 10, tag_name: "0.9.3-unofficial.1", draft: true }], suffixTag), []);
+		assert.deepEqual(await prepareDraft([{ id: 11, tag_name: "v0.9.3-unofficial.1", draft: true }], suffixTag), []);
+		assert.equal((await prepareDraft([{ id: 12, tag_name: "v0.9.3", draft: true }], suffixTag)).length, 1,
+			"a draft for the plain version is a different release");
+	});
+
+	it("quality gate accepts v<version> and the unofficial/zh suffix tags only", () => {
+		type Step = { name?: string; run?: string };
+		const quality = (workflow.jobs as Record<string, { steps: Step[] }>).quality;
+		assert.ok(quality, "release workflow has a quality job");
+		const tagStep = quality.steps.find((step) => step.name === "Tag must match package.json");
+		const run = tagStep?.run ?? "";
+		const match = run.match(/node --input-type=module -e '([\s\S]*?)'\s*$/);
+		assert.ok(match, "quality gate runs a single-quoted node -e tag check");
+		const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+		const checkTag = (tag: string) => spawnSync(process.execPath, ["--input-type=module", "-e", match[1]!], {
+			cwd: repoRoot, encoding: "utf8", env: { ...process.env, GITHUB_REF_NAME: tag },
+		});
+		const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+		for (const tag of [`v${version}`, `v${version}-unofficial.1`, `v${version}-zh.2`]) {
+			assert.equal(checkTag(tag).status, 0, tag);
+		}
+		for (const tag of [`${version}`, `v${version}-unofficial`, `v${version}-unofficial.x`, `v${version}-hotfix.1`, `v${version}-unofficial.1-extra`]) {
+			assert.equal(checkTag(tag).status, 1, tag);
+		}
 	});
 });

@@ -1,5 +1,5 @@
 /**
- * Qingxue account cloud — local bridge client (renderer).
+ * Account cloud — local bridge client (renderer).
  *
  * Talks to the same-origin /api/account/* routes (protected by the existing
  * desktop access / browser-origin gate; Electron injects the desktop header
