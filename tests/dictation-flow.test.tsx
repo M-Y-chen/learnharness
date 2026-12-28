@@ -80,6 +80,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 		nextMic: undefined as Promise<{ getTracks: () => { stop: () => void }[] }> | undefined,
 		readFails: false,
 		deepgramReady: true,
+		deepseekKey: true,
 		local: {} as Record<string, string>,
 		selectedOverride: undefined as string | undefined,
 		readCacheModes: [] as RequestCache[],
@@ -112,7 +113,10 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 				const model = new URL(url, "http://localhost").searchParams.get("model") ?? "parakeet";
 				return Response.json({ model: { state: state.local[model] ?? "ready" } });
 			}
-			if (url === "/api/keys") return Response.json({ keys: [{ id: "OPENAI_API_KEY", present: true }, { id: "GROQ_API_KEY", present: true }] });
+			if (url === "/api/keys") return Response.json({ keys: [
+				{ id: "OPENAI_API_KEY", present: true }, { id: "GROQ_API_KEY", present: true },
+				{ id: "DEEPSEEK_API_KEY", present: state.deepseekKey },
+			] });
 			if (url.startsWith("/api/stt/transcribe/")) {
 				state.uploads.push({ url, init: init! });
 				return state.batch.promise;
@@ -179,7 +183,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 
 afterEach(async () => { await dispose?.(); restore?.(); dispose = undefined; restore = undefined; });
 
-for (const engine of ["parakeet", "sensevoice", "custom", "openai", "groq"] as const) {
+for (const engine of ["parakeet", "sensevoice", "deepseek", "custom", "openai", "groq"] as const) {
 	test(`${engine}: one batch, drained tail, immutable engine and original destination`, async () => {
 		const f = await fixture();
 		f.state.record.dictation = { engine, language: "pl", customBaseUrl: "http://localhost:8000/v1", customModel: "speech" };
@@ -246,6 +250,52 @@ test("sensevoice: the Chinese UI reports the missing model in Chinese", async ()
 	assert.equal(f.dictation.setupRow, "dictation");
 	assert.equal(f.dictation.phase, "idle");
 	assert.equal(f.state.captures, 0);
+});
+
+test("deepseek: a missing DeepSeek key refuses before the mic and asks for the key row", async () => {
+	const f = await fixture();
+	f.state.deepseekKey = false;
+	f.state.record.dictation = { engine: "deepseek", language: "pl" };
+	await f.mount();
+	await act(async () => { f.dictation.toggle(); });
+	assert.equal(f.dictation.phase, "idle");
+	assert.equal(f.dictation.error, "Dictation needs a DeepSeek API key");
+	assert.equal(f.dictation.setupRow, "dictation");
+	assert.equal(f.state.captures, 0);
+	assert.equal(f.state.uploads.length, 0);
+});
+
+test("deepseek: the Chinese UI reports the missing DeepSeek key in Chinese", async () => {
+	const f = await fixture("pl", undefined, "zh-CN");
+	f.state.deepseekKey = false;
+	f.state.record.dictation = { engine: "deepseek", language: "pl" };
+	await f.mount();
+	await act(async () => { f.dictation.toggle(); });
+	assert.equal(f.dictation.error, "语音输入需要 DeepSeek API 密钥");
+	assert.equal(f.dictation.setupRow, "dictation");
+	assert.equal(f.state.captures, 0);
+});
+
+test("deepseek: the recorder stops at 120 seconds and uploads exactly the capped clip", async () => {
+	const f = await fixture();
+	f.state.record.dictation = { engine: "deepseek", language: "pl" };
+	await f.mount();
+	await act(async () => { f.dictation.toggle(); });
+	assert.equal(f.dictation.phase, "recording");
+	// Four 30-second frames: the fourth reaches 3,840,000 bytes and stops capture.
+	const thirtySeconds = new Int16Array(30 * 16000);
+	for (let i = 0; i < 4; i++) {
+		await act(async () => { Worklet.current.audio(thirtySeconds); });
+	}
+	assert.equal(f.dictation.phase, "stopping");
+	let done!: Promise<void>;
+	await act(async () => { done = f.dictation.finish(); });
+	const upload = f.state.uploads[0]!;
+	assert.equal(upload.url, "/api/stt/transcribe/deepseek");
+	assert.equal((upload.init.body as Uint8Array).byteLength, 120 * 16000 * 2);
+	await act(async () => { f.state.batch.resolve(Response.json({ text: "两分钟" })); await done; });
+	assert.deepEqual(f.state.appends, ["两分钟"]);
+	assert.equal(f.dictation.phase, "idle");
 });
 
 test("stop flushes the live source before stopping the mic and finishes after the drained tail", async () => {

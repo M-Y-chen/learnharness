@@ -25,7 +25,7 @@ export async function claudeCodeInstallationResponse(
 		|| request.headers.get("x-learnharness-claude-code") !== "1"
 		|| request.headers.get("sec-fetch-site") === "cross-site"
 		|| (supplied !== null && supplied !== origin)) {
-		return Response.json({ error: translate(currentUiLocale(), "Claude Code checks require a same-origin LearnHarness request.") }, { status: 403, headers });
+		return Response.json({ error: translate(currentUiLocale(), "Claude Code checks require a same-origin Qingxue request.") }, { status: 403, headers });
 	}
 	if (!enabled()) return Response.json({ error: translate(currentUiLocale(), "Claude Code is disabled.") }, { status: 403, headers });
 	return Response.json(await inspect(), { headers });

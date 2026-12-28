@@ -1,16 +1,12 @@
 // electron-builder afterPack hook — mac only.
 //
-// WHY (owner ruling 2026-10-13): mac.icon is the Icon Composer document
-// (build/icon.icon); actool compiles it into Assets.car (the macOS 26
-// Liquid Glass render) PLUS a backwards-compat icns — but actool's
-// fallback icns caps at 256px (known actool behavior), which looks soft
-// at Finder/Launchpad sizes on pre-Tahoe macOS. This hook swaps in the
-// hand-packed full-res build/icon.icns (all 10 entries, 16→1024, packed
-// via iconutil from the design's PNG exports) AFTER packaging and BEFORE
-// signing, so:
-//
-//   macOS 26+  → Assets.car (CFBundleIconName) — true layered glass icon;
-//   older mac  → icon.icns (CFBundleIconFile) — today's full-res flatten.
+// Since the 2026-12-27 轻学 Qingxue rebrand, mac.icon is build/icon.icns —
+// the original open-book + star artwork generated from build/icon-flat.svg
+// by scripts/make-icons.mjs (16→1024 PNG entries, no Xcode/iconutil needed;
+// the upstream Icon Composer document and its spiral mark were removed).
+// This hook re-applies the committed full-res icns to the bundle AFTER
+// packaging and BEFORE signing, so a builder-converted or capped variant
+// can never replace the icon that ships.
 //
 // Windows/Linux builds return immediately (their icons are static files:
 // build/icon.ico / build/icon.png).

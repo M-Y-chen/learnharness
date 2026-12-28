@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { describe, it } from "node:test";
@@ -134,7 +134,9 @@ describe("desktop appearance boot and IPC", () => {
 		};
 		runInNewContext(mainSource, context, { filename: mainFile });
 		await runInNewContext("main()", context);
-		assert.equal(bootDirectory, "/fixture/server-data");
+		// serverDataDir resolves LH_DATA_DIR with the HOST path module: on Windows
+		// the POSIX-style fixture becomes "<drive>:\\fixture\\server-data".
+		assert.equal(bootDirectory, resolve("/fixture/server-data"));
 		assert.equal(nativeTheme.themeSource, "light");
 		const win = windows[0]!;
 		assert.equal(win.options.backgroundColor, "#faf9f5");
@@ -157,7 +159,7 @@ describe("desktop appearance boot and IPC", () => {
 		await openFolder(trusted, "/fixture/ignored-renderer-path");
 		isDirectory = false;
 		await assert.rejects(openFolder(trusted), /Could not open/);
-		assert.deepEqual(opened, ["/fixture/server-data/plugins"]);
+		assert.deepEqual(opened, [resolve("/fixture/server-data/plugins")]);
 	});
 });
 
@@ -232,7 +234,7 @@ describe("desktop window chrome", () => {
 		runInNewContext(readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8"), context);
 		assert.equal(bridge.platform, "win32");
 		assert.deepEqual(Object.keys(bridge).sort(), [
-			"chatgpt", "checkForUpdates", "chooseAttachmentFolder", "dismissStartupMessage", "expandWindow", "getPathForFile", "getUpdateState", "getZoom", "installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openPluginsFolder", "platform", "setAppearance", "subscriptions", "takeStartupMessage", "uiPreferences",
+			"accountStorage", "chatgpt", "checkForUpdates", "chooseAttachmentFolder", "dismissStartupMessage", "expandWindow", "getPathForFile", "getUpdateState", "getZoom", "installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openPluginsFolder", "platform", "setAppearance", "subscriptions", "takeStartupMessage", "uiPreferences",
 		]);
 		const appearance = { mode: "light", background: "#eeeeee" };
 		(bridge.setAppearance as (a: unknown) => void)(appearance);
@@ -241,6 +243,119 @@ describe("desktop window chrome", () => {
 		preferences.write("lh:right-panel-layout", "layout");
 		assert.deepEqual(sent, [["lh:appearance", appearance], ["lh:ui-preferences:read", "lh:right-panel-layout"], ["lh:ui-preferences:write", "lh:right-panel-layout", "layout"]]);
 		assert.deepEqual(Object.keys(bridge.subscriptions as object).sort(), ["cancel", "consent", "disconnect", "login", "onChange", "open", "respond", "retry", "status"]);
+	});
+});
+
+describe("Qingxue brand identity", () => {
+	/** Boot the real shell source with a recording Electron stub, install the
+	 * native menu, and expose what the OS and the About surface would see. */
+	function brandFixture(platform: string, env: Record<string, string> = {}) {
+		let appName: string | undefined;
+		let appUserModelId: string | undefined;
+		let aboutOptions: Record<string, unknown> | undefined;
+		let menu: { label?: string; submenu?: { role?: string; label?: string; click?: () => void }[] }[] = [];
+		const dialogCalls: unknown[][] = [];
+		class FakeWindow {
+			static getAllWindows() { return []; }
+			static getFocusedWindow() { return null; }
+			webContents = { on() {}, setWindowOpenHandler() {} };
+			loadURL() {}
+			once() {}
+		}
+		const electron = {
+			app: {
+				setName: (name: string) => { appName = name; },
+				setAppUserModelId: (id: string) => { appUserModelId = id; },
+				setAboutPanelOptions: (options: Record<string, unknown>) => { aboutOptions = options; },
+				getVersion: () => "0.9.3",
+				getPath: () => "/fixture/Qingxue",
+				setPath() {}, requestSingleInstanceLock: () => false, quit() {}, on() {}, once() {}, removeListener() {},
+				name: "Qingxue", isPackaged: false,
+			},
+			BrowserWindow: FakeWindow,
+			Menu: { buildFromTemplate: (value: typeof menu) => value, setApplicationMenu: (value: typeof menu) => { menu = value; } },
+			nativeTheme: { shouldUseDarkColors: true, themeSource: "system", on() {} },
+			session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
+			dialog: { showMessageBox: async (...args: unknown[]) => { dialogCalls.push(args); return { response: 0 }; } },
+			ipcMain: { handle() {}, on() {} },
+		};
+		const context = {
+			require: (id: string) => id === "electron" ? electron : mainRequire(id),
+			process: { platform, argv: [], env: { NODE_ENV: "test", ...env }, on() {} },
+			__dirname: dirname(mainFile), URL, AbortController,
+		};
+		// electron/i18n.cjs is a real CommonJS module loaded by mainRequire, so
+		// its readLocale() sees the HOST process.env for the language override.
+		// Keep that override live until restore() so showAboutDialog() agrees.
+		const hostEnv = process.env as Record<string, string | undefined>;
+		const previousDefaultLocale = hostEnv.LH_DEFAULT_LOCALE;
+		const previousNodeEnv = hostEnv.NODE_ENV;
+		hostEnv.NODE_ENV = "test";
+		if (env.LH_DEFAULT_LOCALE) hostEnv.LH_DEFAULT_LOCALE = env.LH_DEFAULT_LOCALE;
+		else delete hostEnv.LH_DEFAULT_LOCALE;
+		runInNewContext(mainSource, context, { filename: mainFile });
+		runInNewContext("installMenu()", context);
+		const restore = () => {
+			if (previousDefaultLocale === undefined) delete hostEnv.LH_DEFAULT_LOCALE;
+			else hostEnv.LH_DEFAULT_LOCALE = previousDefaultLocale;
+			if (previousNodeEnv === undefined) delete hostEnv.NODE_ENV;
+			else hostEnv.NODE_ENV = previousNodeEnv;
+		};
+		return { appName, appUserModelId, aboutOptions, menu, dialogCalls, restore, run: (code: string) => runInNewContext(code, context) };
+	}
+
+	it("the OS identity, userData name, window title and EXE/AUMID are Qingxue — never the upstream product name", () => {
+		const win = brandFixture("win32");
+		const mac = brandFixture("darwin");
+		try {
+			assert.equal(win.appName, "Qingxue", "app.setName drives %APPDATA%\\Qingxue");
+			assert.equal(win.appUserModelId, "com.mychen.qingxue", "no shared Windows notification identity with official LearnHarness");
+			assert.equal(mac.appName, "Qingxue");
+			assert.equal(mac.appUserModelId, undefined, "Windows-only AUMID");
+			assert.equal(windowOptions("win32").title, "Qingxue");
+			assert.equal(windowOptions("darwin").title, "Qingxue");
+		} finally {
+			win.restore();
+			mac.restore();
+		}
+	});
+
+	it("English chrome shows Qingxue and the About surface carries the upstream attribution", async () => {
+		const en = brandFixture("win32");
+		try {
+			assert.equal(en.menu[0]?.label, "Qingxue");
+			assert.equal(en.menu[0]?.submenu?.[0]?.label, "About Qingxue");
+			assert.equal(en.menu[0]?.submenu?.find(item => item.role === "quit")?.role, "quit", "English keeps Electron's native role labels");
+			assert.match(String(en.aboutOptions?.credits), /independent derivative of LearnHarness by Amos Blomqvist \(AGPL-3\.0\)/);
+			assert.match(String(en.aboutOptions?.credits), /not affiliated with or endorsed/);
+			await en.run("showAboutDialog()");
+			const options = en.dialogCalls[0]?.[0] as { message: string; detail: string; title: string };
+			assert.equal(options.title, "About Qingxue");
+			assert.equal(options.message, "Qingxue 0.9.3");
+			assert.match(options.detail, /amosblomqvist\/learnharness/);
+		} finally {
+			en.restore();
+		}
+	});
+
+	it("Chinese chrome shows 轻学 while the About attribution still names LearnHarness as the upstream, unofficial source", async () => {
+		const zh = brandFixture("win32", { LH_DEFAULT_LOCALE: "zh-CN" });
+		try {
+			assert.equal(zh.menu[0]?.label, "轻学");
+			assert.equal(zh.menu[0]?.submenu?.[0]?.label, "关于 轻学");
+			assert.equal(zh.menu[0]?.submenu?.find(item => item.label === "退出 轻学")?.role, "quit");
+			assert.equal(zh.menu[0]?.submenu?.find(item => item.label === "隐藏 轻学")?.role, "hide");
+			assert.equal(zh.aboutOptions?.applicationName, "轻学");
+			assert.match(String(zh.aboutOptions?.credits), /LearnHarness（AGPL-3\.0）/);
+			assert.match(String(zh.aboutOptions?.credits), /非官方/);
+			await zh.run("showAboutDialog()");
+			const options = zh.dialogCalls[0]?.[0] as { message: string; detail: string; title: string };
+			assert.equal(options.title, "关于 轻学");
+			assert.equal(options.message, "轻学 0.9.3");
+			assert.match(options.detail, /amosblomqvist\/learnharness/);
+		} finally {
+			zh.restore();
+		}
 	});
 });
 
@@ -299,6 +414,8 @@ describe("desktop packaging policy", () => {
 		]);
 		assert.equal(config.linux.syncDesktopName, true);
 		assert.equal(config.publish[0].releaseType, "draft");
+		assert.equal(config.publish[0].owner, "M-Y-chen", "releases/update feed belong to this fork, never upstream");
+		assert.equal(config.publish[0].repo, "learnharness");
 	});
 
 	it("deb has public maintainer metadata and a matching desktop identity", () => {
@@ -306,7 +423,12 @@ describe("desktop packaging policy", () => {
 		assert.equal(pkg.author.name, "Amos Blomqvist");
 		assert.equal(pkg.author.email, "255718537+amosblomqvist@users.noreply.github.com");
 		assert.equal(pkg.homepage, "https://github.com/amosblomqvist/learnharness");
-		assert.equal(pkg.desktopName, "learnharness.desktop");
+		assert.equal(pkg.desktopName, "qingxue.desktop", "new brand has its own Linux .desktop identity");
+		// electron-builder's NSIS APP_FILENAME (per-user install dir) is derived
+		// from package.json name, not productName. "qingxue" makes the fork
+		// install to %LOCALAPPDATA%\Programs\qingxue instead of over the
+		// official LearnHarness directory (…\Programs\learnharness).
+		assert.equal(pkg.name, "qingxue", "separate per-user install directory from official LearnHarness");
 	});
 });
 

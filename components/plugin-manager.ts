@@ -914,7 +914,7 @@ export class PluginFrontendManager {
 				method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, sha256: release.sha256 }),
 			}) as { restartRequired: boolean };
 			this.publish({ catalogOperation: { id, phase: "success", message: restartRequired
-				? translate(locale, "{name} was updated and is off. Restart LearnHarness before enabling it.", { name })
+				? translate(locale, "{name} was updated and is off. Restart Qingxue before enabling it.", { name })
 				: translate(locale, "{name} was installed and is off. Enable it from Installed if you trust it.", { name }) } });
 			await this.reload(false);
 		} catch (error) {

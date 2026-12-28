@@ -61,11 +61,13 @@ describe("graph clusters", () => {
 	});
 });
 
-describe("LH mark", () => {
-	it("the ring follows the strong line ink; the spiral gray stays", () => {
+describe("Qingxue brand mark", () => {
+	it("the open-book pages follow the strong line ink and the guiding star keeps the brand gold", () => {
 		const html = renderToStaticMarkup(<LhMark />);
-		assert.equal((html.match(/fill:var\(--lh-line-strong\)/g) ?? []).length, 2);
+		// Left page, right page, and the lower-opacity spine fold all use strong line ink.
+		assert.equal((html.match(/fill:var\(--lh-line-strong\)/g) ?? []).length, 3);
 		assert.ok(!html.includes("#fff"));
-		assert.ok(html.includes("rgb(148,148,148)"));
+		assert.ok(html.includes("#f5b301"), "star uses the brand gold");
+		assert.ok(!html.includes("rgb(148,148,148)"), "upstream spiral gray is gone");
 	});
 });

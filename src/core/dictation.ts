@@ -2,6 +2,7 @@ export const DICTATION_ENGINES = [
 	{ id: "deepgram", label: "Deepgram", keyId: "DEEPGRAM_API_KEY" },
 	{ id: "parakeet", label: "Parakeet (on-device)" },
 	{ id: "sensevoice", label: "SenseVoice (on-device)" },
+	{ id: "deepseek", label: "DeepSeek (cloud)", keyId: "DEEPSEEK_API_KEY" },
 	{ id: "custom", label: "Custom transcription server" },
 	{ id: "openai", label: "OpenAI", keyId: "OPENAI_API_KEY" },
 	{ id: "groq", label: "Groq", keyId: "GROQ_API_KEY" },
@@ -18,9 +19,26 @@ export function isGroqDictationModel(value: unknown): value is GroqDictationMode
 export const DICTATION_SAMPLE_RATE = 16000;
 /** Batch engines buffer at most ten minutes of mono s16le audio. */
 export const DICTATION_MAX_PCM_BYTES = 10 * 60 * DICTATION_SAMPLE_RATE * 2;
+/** DeepSeek's `/v1/tools/asr` accepts one WAV clip up to 120 seconds and
+ * 8 MiB; LearnHarness records 16 kHz mono PCM16, so the duration cap binds
+ * first (120 s = 3,840,000 bytes, plus the 44-byte WAV header). */
+export const DEEPSEEK_ASR_MAX_DURATION_SECONDS = 120;
+export const DEEPSEEK_ASR_MAX_BYTES = 8 * 1024 * 1024;
+/** The whole request (including the response body) must finish within 30 s. */
+export const DEEPSEEK_ASR_TIMEOUT_MS = 30_000;
+export const DEEPSEEK_ASR_MAX_PCM_BYTES = DEEPSEEK_ASR_MAX_DURATION_SECONDS * DICTATION_SAMPLE_RATE * 2;
+
+/** Longest mono PCM16 clip a batch engine accepts. DeepSeek's cloud API is
+ * limited to 120 seconds; every other batch engine keeps the ten-minute cap
+ * (the recorder stops and uploads at this limit). */
+export function dictationMaxPcmBytes(engine: DictationEngineId): number {
+	return engine === "deepseek" ? DEEPSEEK_ASR_MAX_PCM_BYTES : DICTATION_MAX_PCM_BYTES;
+}
 
 /** Preserve configured legacy Deepgram setups without picking a cloud
  * engine for a new learner. Other API keys never select dictation.
+ * In particular a DeepSeek key enables the optional DeepSeek cloud engine but
+ * never makes it the default; Chinese still defaults to on-device SenseVoice.
  * `localFallback` lets a localized UI default to an on-device engine when no
  * engine was saved and no Deepgram key exists; English/upstream callers pass
  * nothing and keep the historical null. */

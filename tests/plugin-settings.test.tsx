@@ -168,8 +168,8 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		assert.equal(updateBlock()?.textContent, "Version 1.0.0", "Core only gets the installed version");
 		assert.ok(page()?.textContent?.indexOf("Version 1.0.0")! < page()?.textContent?.indexOf("Feature enabled")!, "host details precede author settings");
 		const nav = document.querySelector('[data-testid="settings-nav"]')!;
-		assert.deepEqual([...nav.querySelectorAll("button")].map(button => button.textContent), ["Providers", "Agent", "Appearance", "Graph", "Keyboard", "General", "Core plugins", "Community plugins", "Plugin schema", "Plugin custom", "Plugin backend", "Plugin loading", "Plugin broken"]);
-		assert.equal(nav.querySelectorAll("svg").length, 13, "one decorative icon per navigation entry");
+		assert.deepEqual([...nav.querySelectorAll("button")].map(button => button.textContent), ["Providers", "Agent", "Appearance", "Graph", "Keyboard", "General", "Account & sync", "Core plugins", "Community plugins", "Plugin schema", "Plugin custom", "Plugin backend", "Plugin loading", "Plugin broken"]);
+		assert.equal(nav.querySelectorAll("svg").length, 14, "one decorative icon per navigation entry");
 		assert.ok(nav.querySelector('[data-testid="settings-nav-core-plugins"] .lucide-plug'));
 		assert.ok(nav.querySelector('[data-testid="settings-nav-plugins"] .lucide-puzzle'));
 		assert.ok(nav.querySelector('[data-testid="settings-nav-plugin:custom"] .lucide-puzzle'), "a plugin without an icon uses Puzzle");
@@ -466,7 +466,7 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		assert.deepEqual(updatePosts, [{ sha256: pin.sha256 }, { sha256: pin.sha256 }]);
 		assert.match(updateBlock()!.textContent!, /Ready\. Restart to finish\./);
 		assert.equal(document.querySelector(manualUpdate)?.hasAttribute("disabled"), true);
-		assert.match(updateBlock()!.textContent!, /Turning this on checks for updates at startup and at most daily\. Verified updates finish the next time LearnHarness starts\./);
+		assert.match(updateBlock()!.textContent!, /Turning this on checks for updates at startup and at most daily\. Verified updates finish the next time Qingxue starts\./);
 		await click(preference);
 		assert.deepEqual(preferenceWrites, [{ automaticUpdates: true }, { automaticUpdates: false }]);
 		assert.equal(document.querySelector(preference)?.getAttribute("aria-checked"), "false");

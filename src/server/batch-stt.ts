@@ -1,5 +1,5 @@
 import {
-	DICTATION_MAX_PCM_BYTES, DICTATION_SAMPLE_RATE, batchDictationLanguageHint, isDictationEngineId, isDictationLanguage, isGroqDictationModel,
+	DICTATION_SAMPLE_RATE, batchDictationLanguageHint, dictationMaxPcmBytes, isDictationEngineId, isDictationLanguage, isGroqDictationModel,
 } from "../core/dictation.ts";
 import type { LocalSttFamily } from "../core/local-stt.ts";
 import { normalizeBaseUrl, type DictationSettings } from "../core/settings.ts";
@@ -7,6 +7,7 @@ import { resolveSettings } from "../core/settings-resolution.ts";
 import { readSettings } from "../store/settings.ts";
 import { apiRequestRefusal } from "./desktop-access.ts";
 import { customSttKey } from "./custom-stt-key.ts";
+import { attemptDeepSeekAsr, buildDeepSeekMultipart, deepSeekAsrErrorMessage, deepseekAsrEndpoint, deepSeekRecordingFits } from "./deepseek-asr.ts";
 import { keyValue } from "./keys.ts";
 import { transcribeLocal } from "./local-stt/http.ts";
 import type { Locale } from "../../lib/i18n/locale.ts";
@@ -44,7 +45,9 @@ function stillCurrent(config: Config): boolean {
 	const effective = record?.dictation?.engine
 		?? (keyValue("DEEPGRAM_API_KEY")?.trim() ? "deepgram" : currentUiLocale() === "zh-CN" ? "sensevoice" : null);
 	return config.engine === effective
-		&& (config.engine === "parakeet" || config.engine === "sensevoice" || config.language === current.language)
+		// SenseVoice, Parakeet and DeepSeek detect the language themselves, so a
+		// changed language preference does not invalidate their recording.
+		&& (config.engine === "parakeet" || config.engine === "sensevoice" || config.engine === "deepseek" || config.language === current.language)
 		&& (config.engine !== "groq" || config.groqModel === current.groqModel)
 		&& (config.engine !== "custom" || (config.customBaseUrl === current.customBaseUrl && config.customModel === current.customModel));
 }
@@ -124,9 +127,9 @@ async function openAITranscriptionError(upstream: Response, signal: AbortSignal,
 /** The only media format admitted is the capture worklet's signed 16-bit
  * little-endian mono PCM. The WAV header is generated here, never trusted
  * from the client. No audio is written to disk. */
-function wav(pcm: Uint8Array<ArrayBuffer>): Blob {
-	const header = new ArrayBuffer(44);
-	const view = new DataView(header);
+function wavBytes(pcm: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+	const bytes = new Uint8Array(44 + pcm.byteLength);
+	const view = new DataView(bytes.buffer);
 	const ascii = (offset: number, text: string) => {
 		for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
 	};
@@ -135,7 +138,12 @@ function wav(pcm: Uint8Array<ArrayBuffer>): Blob {
 	view.setUint16(22, 1, true); view.setUint32(24, DICTATION_SAMPLE_RATE, true);
 	view.setUint32(28, DICTATION_SAMPLE_RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
 	ascii(36, "data"); view.setUint32(40, pcm.byteLength, true);
-	return new Blob([header, pcm], { type: "audio/wav" });
+	bytes.set(pcm, 44);
+	return bytes;
+}
+
+function wav(pcm: Uint8Array<ArrayBuffer>): Blob {
+	return new Blob([wavBytes(pcm)], { type: "audio/wav" });
 }
 
 /** On-device inference for one batch clip; the family selects the managed
@@ -147,7 +155,14 @@ export type LocalSttTranscription = (pcm: Uint8Array, signal: AbortSignal, famil
 export async function batchTranscriptionPost(
 	request: Request,
 	engine: string,
-	deps: { fetchFn: typeof fetch; local: LocalSttTranscription } = { fetchFn: fetch, local: transcribeLocal },
+	deps: {
+		fetchFn: typeof fetch;
+		local: LocalSttTranscription;
+		/** Test seams for the optional DeepSeek route; production uses the
+		 * default endpoint (2/3) and the 30 s deadline. */
+		deepseekEndpoint?: string;
+		deepseekTimeoutMs?: number;
+	} = { fetchFn: fetch, local: transcribeLocal },
 ): Promise<Response> {
 	const locale = currentUiLocale();
 	const refusal = apiRequestRefusal(request);
@@ -161,10 +176,17 @@ export async function batchTranscriptionPost(
 
 	let pcm: Uint8Array<ArrayBuffer>;
 	try {
-		pcm = await readBytes(request, DICTATION_MAX_PCM_BYTES, request.signal);
+		// DeepSeek's service caps clips at 120 seconds; other batch engines keep
+		// the ten-minute capture limit. The recorder also stops at this bound.
+		pcm = await readBytes(request, dictationMaxPcmBytes(engine), request.signal);
 	} catch (error) {
 		if (request.signal.aborted) return failure(translate(locale, "Dictation cancelled."), 499);
-		return error instanceof BodyLimitError ? failure(translate(locale, "Recording exceeds the ten-minute limit."), 413) : failure(translate(locale, "Could not read dictation audio."));
+		if (error instanceof BodyLimitError) {
+			return failure(engine === "deepseek"
+				? translate(locale, "DeepSeek speech recognition accepts recordings up to 120 seconds.")
+				: translate(locale, "Recording exceeds the ten-minute limit."), 413);
+		}
+		return failure(translate(locale, "Could not read dictation audio."));
 	}
 	const announced = request.headers.get("content-length");
 	if (!pcm.byteLength || pcm.byteLength % 2 !== 0 || (announced !== null && Number(announced) !== pcm.byteLength)) return failure(translate(locale, "Invalid PCM audio."));
@@ -178,6 +200,28 @@ export async function batchTranscriptionPost(
 			const text = await deps.local(pcm, signal, engine);
 			signal.throwIfAborted();
 			return response({ text });
+		}
+		if (engine === "deepseek") {
+			// Optional cloud engine: reuses DEEPSEEK_API_KEY, never selected by
+			// default, and requires the user to have configured that key.
+			const key = keyValue("DEEPSEEK_API_KEY")?.trim();
+			if (!key) return failure(translate(locale, "DeepSeek speech recognition needs an API key. Add DEEPSEEK_API_KEY in Settings → Providers → Dictation."), 503);
+			const recording = wavBytes(pcm);
+			if (!deepSeekRecordingFits(recording.byteLength)) {
+				return failure(translate(locale, "DeepSeek speech recognition accepts recordings up to 120 seconds."), 413);
+			}
+			const { body, contentType } = buildDeepSeekMultipart(recording);
+			const attempt = await attemptDeepSeekAsr({
+				endpoint: deps.deepseekEndpoint ?? deepseekAsrEndpoint(), body, contentType, apiKey: key,
+				callerSignal: request.signal, timeoutMs: deps.deepseekTimeoutMs,
+			}, deps.fetchFn);
+			signal.throwIfAborted();
+			if (attempt.kind === "text") return response({ text: attempt.text });
+			if (attempt.kind === "cancelled") return failure(translate(locale, "Dictation cancelled."), 499);
+			// Diagnostics carry only the failure class and HTTP status: never the
+			// recording, the API key or the upstream response body.
+			console.error(`[stt] DeepSeek ASR failed (${attempt.failure}${attempt.status === undefined ? "" : `, HTTP ${attempt.status}`})`);
+			return failure(deepSeekAsrErrorMessage(attempt.failure, attempt.status, locale), attempt.failure === "timeout" ? 504 : 502);
 		}
 		const key = engine === "custom" ? customSttKey(config.customBaseUrl) : keyValue(engine === "openai" ? "OPENAI_API_KEY" : "GROQ_API_KEY");
 		const label = engine === "openai" ? "OpenAI" : engine === "groq" ? "Groq" : "Custom transcription server";

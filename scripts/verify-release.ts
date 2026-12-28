@@ -13,21 +13,21 @@
  * emits for this repo's electron-builder.yml, not pattern guesses:
  *
  *   mac (dmg + zip, arm64; no user artifactName there):
- *     dmg    LearnHarness-<v>-arm64.dmg       + .blockmap (createBlockmap)
- *     zip    LearnHarness-<v>-arm64-mac.zip   + .blockmap (createBlockmap;
+ *     dmg    Qingxue-<v>-arm64.dmg       + .blockmap (createBlockmap)
+ *     zip    Qingxue-<v>-arm64-mac.zip   + .blockmap (createBlockmap;
  *            Squirrel.Mac updates from the ZIP — it IS the updater payload)
  *     feed   latest-mac.yml — files[0] is the ZIP (writeUpdateInfoFiles
  *            sorts zip first) and the legacy top-level path/sha512 point
  *            at it.
  *   win (nsis x64; artifactName "${productName}-${version}-${arch}-setup.${ext}"):
- *     exe    LearnHarness-<v>-x64-setup.exe   + .blockmap (createBlockmap)
+ *     exe    Qingxue-<v>-x64-setup.exe   + .blockmap (createBlockmap)
  *     feed   latest.yml — a single file entry, the exe.
  *   linux (AppImage + deb, x64; artifactName "${productName}-${version}-${arch}.${ext}"
  *            is user-forced at the linux level, so it overrides BOTH targets'
  *            default name formats, and ${arch} expands per target ext:
  *            x64→x86_64 for AppImage, x64→amd64 for deb):
- *     image  LearnHarness-<v>-x86_64.AppImage (no blockmap in 26.15.3)
- *     deb    LearnHarness-<v>-amd64.deb       (no blockmap)
+ *     image  Qingxue-<v>-x86_64.AppImage (no blockmap in 26.15.3)
+ *     deb    Qingxue-<v>-amd64.deb       (no blockmap)
  *     feed   latest-linux.yml — the AppImage and deb entries merged by
  *            writeUpdateInfoFiles (order not deterministic; checked as a set).
  *
@@ -104,8 +104,12 @@ type Issues = Issue[];
 // Version + expected assets
 // ---------------------------------------------------------------------------
 
-/** Verified product name spelled into every artifact (electron-builder.yml productName). */
-const PRODUCT_NAME = "LearnHarness";
+/** Verified product name spelled into every artifact (electron-builder.yml
+ *  productName). 轻学 Qingxue rebrand: artifacts are Qingxue-*; package.json
+ *  name is "qingxue" so the per-user NSIS install dir is
+ *  %LOCALAPPDATA%\\Programs\\qingxue — independent from official LearnHarness
+ *  (%LOCALAPPDATA%\\Programs\\learnharness). */
+const PRODUCT_NAME = "Qingxue";
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
@@ -259,7 +263,10 @@ export function verifyConfigAssumptions(config: unknown, pkg: unknown): { ok: tr
 	const errors: Issues = [];
 	const bad = (message: string) => errors.push(message);
 	if (!isPlainObject(pkg) || typeof pkg.version !== "string") bad("package.json has no string version");
-	if (!isPlainObject(pkg) || pkg.name !== "learnharness") bad("package.json name is no longer \"learnharness\"");
+	// The NSIS APP_FILENAME (per-user install dir) comes from package.json
+	// name, not productName: "qingxue" keeps the fork's install directory
+	// separate from the official LearnHarness install.
+	if (!isPlainObject(pkg) || pkg.name !== "qingxue") bad("package.json name is no longer \"qingxue\"");
 	if (!isPlainObject(config)) {
 		return { ok: false, errors: ["electron-builder.yml did not parse to a mapping", ...errors] };
 	}
@@ -295,6 +302,10 @@ export function verifyConfigAssumptions(config: unknown, pkg: unknown): { ok: tr
 	const publish = Array.isArray(config.publish) ? config.publish[0] : undefined;
 	if (!isPlainObject(publish) || publish.provider !== "github" || publish.releaseType !== "draft") {
 		bad(`publish[0] must be the github provider with releaseType "draft" (${JSON.stringify(config.publish)}) — uploads would not land in the draft`);
+	}
+	// 轻学 rebrand: releases and update feeds target this fork, not upstream.
+	if (!isPlainObject(publish) || publish.owner !== "M-Y-chen" || publish.repo !== "learnharness") {
+		bad(`publish[0] must target M-Y-chen/learnharness (${JSON.stringify(config.publish)}) — uploads would not land in the draft`);
 	}
 	if (errors.length > 0) {
 		errors.push("packaging config drifted from the verified shapes — re-derive the expected assets in scripts/verify-release.ts");

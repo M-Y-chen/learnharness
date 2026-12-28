@@ -42,7 +42,7 @@ export function activate(ctx) {
   const t = translator(ctx);
   const deletionBlocked = t('Wait for generation to finish or cancel it before deleting content.');
   for (const capability of ['mountMarkdown', 'mountKnowledgePicker', 'mountTree', 'openSurface', 'openMenu']) {
-    if (typeof ctx.ui?.[capability] !== 'function') throw new Error(t('Flashcards requires a newer LearnHarness host with ctx.ui.{capability}. Please update LearnHarness.', { capability }));
+    if (typeof ctx.ui?.[capability] !== 'function') throw new Error(t('Flashcards requires a newer Qingxue host with ctx.ui.{capability}. Please update Qingxue.', { capability }));
   }
   let snapshot = null, refreshing = null, refreshAgain = false;
   const observers = new Set(), registrations = [];
@@ -257,7 +257,7 @@ export function activate(ctx) {
     } }, { signal }), signal);
     toolbar.append(pickerSlot);
     generationButton = button(toolbar, t('Generate'), () => confirmGeneration(generationIds, signal, showError), signal, { disabled: true, variant: 'default' });
-    fileButton = button(toolbar, t('Generate from file…'), () => fileInput.click(), signal, { disabled: !canConvertFiles, title: canConvertFiles ? undefined : t('Update LearnHarness to generate flashcards from files.') });
+    fileButton = button(toolbar, t('Generate from file…'), () => fileInput.click(), signal, { disabled: !canConvertFiles, title: canConvertFiles ? undefined : t('Update Qingxue to generate flashcards from files.') });
     toolbar.append(fileInput);
     const deckPanel = el('section', 'fc-deck-panel'), deckToolbar = el('div', 'fc-deck-toolbar');
     deckPanel.setAttribute('aria-label', t('Decks'));

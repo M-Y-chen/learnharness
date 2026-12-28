@@ -22,7 +22,9 @@ export async function generateMetadata(): Promise<Metadata> {
 	await connection();
 	const locale = currentUiLocale();
 	return {
-		title: translate(locale, "Learning Harness"),
+		// Browser/Electron window title: the new brand — "Qingxue" in the
+		// English catalog (key passthrough) and 轻学 in zh-CN (common.json).
+		title: translate(locale, "Qingxue"),
 		description: translate(locale, "A teacher agent with a memory — sessions, quizzes, and a knowledge graph of what you know."),
 	};
 }

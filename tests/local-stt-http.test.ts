@@ -74,7 +74,7 @@ test("?model= selects the managed family; absent means Parakeet and unknown valu
 test("only the two on-device engines map to a managed local model family", () => {
 	assert.equal(localSttFamilyForEngine("parakeet"), "parakeet");
 	assert.equal(localSttFamilyForEngine("sensevoice"), "sensevoice");
-	for (const engine of ["deepgram", "custom", "openai", "groq"] as const) assert.equal(localSttFamilyForEngine(engine), null);
+	for (const engine of ["deepgram", "custom", "openai", "groq", "deepseek"] as const) assert.equal(localSttFamilyForEngine(engine), null);
 	assert.equal(isLocalSttFamily("sensevoice"), true);
 	assert.equal(isLocalSttFamily("openai"), false);
 });

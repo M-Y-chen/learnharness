@@ -55,7 +55,7 @@ async function fixture(failRead = false, locale?: "en" | "zh-CN") {
 		nextWrite: undefined as Promise<Response> | undefined,
 		localModels: {
 			parakeet: { id: "parakeet", label: "Parakeet TDT 0.6B v3", state: "missing", totalBytes: 670_000_000 },
-			sensevoice: { id: "sensevoice-small-int8", label: "SenseVoice Small", state: "missing", totalBytes: 239_549_735 },
+			sensevoice: { id: "sensevoice-small-int8", label: "SenseVoice Small", state: "missing", totalBytes: 241_357_257 },
 		} as Record<"parakeet" | "sensevoice", LocalModelFixture>,
 		localRequests: [] as { method: string; model: string }[],
 	};
@@ -320,7 +320,7 @@ test("choosing Parakeet saves one engine, offers an explicit download, and locks
 	let options = byTest("dictation-engine-menu");
 	assert(options.hasAttribute("data-lh-menu-options"));
 	assert.deepEqual([...options.querySelectorAll('button')].map(option => option.dataset.testid),
-		["deepgram", "parakeet", "sensevoice", "custom", "openai", "groq"].map(id => `dictation-engine-${id}`));
+		["deepgram", "parakeet", "sensevoice", "deepseek", "custom", "openai", "groq"].map(id => `dictation-engine-${id}`));
 	await key(options, "ArrowDown");
 	assert.equal(document.activeElement, byTest("dictation-engine-deepgram"));
 	await key(byTest("dictation-engine-deepgram"), "ArrowDown");
@@ -357,40 +357,40 @@ test("choosing SenseVoice saves the local engine, shows its model card, download
 	assert.equal(byTest("row-dictation-language"), null, "the local model owns its language support row");
 	assert.equal(group.querySelector('[data-testid="key-deepgram_api_key"]'), null);
 	assert.match(group.textContent!, /SenseVoice Small/);
-	assert.match(group.textContent!, /Download · 240 MB/);
+	assert.match(group.textContent!, /Download · 241 MB/);
 	assert.match(group.textContent!, /Detected automatically/);
 	assert.match(group.textContent!, /Automatic/);
-	assert.match(group.textContent!, /Supports Chinese, English, Cantonese, Japanese, and Korean\. Audio is processed on the machine running LearnHarness, without a cloud transcription service\./);
+	assert.match(group.textContent!, /Supports Chinese, English, Cantonese, Japanese, and Korean\. Silero VAD segments speech on-device\. Audio is processed on the machine running Qingxue, without a cloud transcription service\./);
 	assert.ok(f.state.localRequests.some(entry => entry.method === "GET" && entry.model === "sensevoice"));
 	assert.ok(f.state.localRequests.every(entry => entry.model === "sensevoice"), "only the selected local model is queried");
 	const download = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Download")!;
 	await click(download);
 	assert.ok(f.state.localRequests.some(entry => entry.method === "POST" && entry.model === "sensevoice"));
-	assert.match(group.textContent!, /Downloading 96 MB of 240 MB…/);
+	assert.match(group.textContent!, /Downloading 97 MB of 241 MB…/);
 	const progress = group.querySelector("progress")!;
 	assert.equal(progress.getAttribute("aria-label"), "Speech model download");
-	assert.equal(progress.getAttribute("max"), "239549735");
-	assert.equal(progress.getAttribute("value"), String(Math.round(239_549_735 * 0.4)));
+	assert.equal(progress.getAttribute("max"), "241357257");
+	assert.equal(progress.getAttribute("value"), String(Math.round(241_357_257 * 0.4)));
 	const cancel = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Cancel")!;
 	await click(cancel);
 	assert.ok(f.state.localRequests.some(entry => entry.method === "DELETE" && entry.model === "sensevoice"));
-	assert.match(group.textContent!, /Download · 240 MB/);
+	assert.match(group.textContent!, /Download · 241 MB/);
 	assert.ok([...group.querySelectorAll<HTMLButtonElement>("button")].some(button => button.textContent === "Download"));
 });
 
 test("an installed SenseVoice model shows Ready and can be removed", async () => {
 	const f = await fixture();
 	f.state.record.dictation = { engine: "sensevoice", language: "en" };
-	f.state.localModels.sensevoice = { id: "sensevoice-small-int8", label: "SenseVoice Small", state: "ready", totalBytes: 239_549_735 };
+	f.state.localModels.sensevoice = { id: "sensevoice-small-int8", label: "SenseVoice Small", state: "ready", totalBytes: 241_357_257 };
 	await act(async () => { notifySettingsSaved("dictation"); });
 	const { KeysSection } = await import("../components/settings/keys-section.tsx");
 	await f.render(<KeysSection />);
 	const group = byTest("group-dictation");
-	assert.match(group.textContent!, /Ready · 240 MB/);
+	assert.match(group.textContent!, /Ready · 241 MB/);
 	const remove = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Remove")!;
 	await click(remove);
 	assert.ok(f.state.localRequests.some(entry => entry.method === "DELETE" && entry.model === "sensevoice"));
-	assert.match(group.textContent!, /Download · 240 MB/);
+	assert.match(group.textContent!, /Download · 241 MB/);
 	assert.ok([...group.querySelectorAll<HTMLButtonElement>("button")].some(button => button.textContent === "Download"));
 });
 
@@ -403,13 +403,13 @@ test("the Chinese settings card shows the local SenseVoice model and its downloa
 	assert.match(byTest("dictation-engine").textContent!, /SenseVoice（本地）/);
 	const group = byTest("group-dictation");
 	assert.match(group.textContent!, /SenseVoice Small/);
-	assert.match(group.textContent!, /下载 · 240 MB/);
+	assert.match(group.textContent!, /下载 · 241 MB/);
 	assert.match(group.textContent!, /自动识别/);
-	assert.match(group.textContent!, /支持中文、英文、粤语、日语和韩语。音频在运行 LearnHarness 的机器上处理，不使用云端转写服务。/);
+	assert.match(group.textContent!, /支持中文、英文、粤语、日语和韩语。内置 Silero VAD 在本地完成语音分段。音频在运行轻学的机器上处理，不使用云端转写服务。/);
 	const download = [...group.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "下载")!;
 	await click(download);
 	assert.ok(f.state.localRequests.some(entry => entry.method === "POST" && entry.model === "sensevoice"));
-	assert.match(group.textContent!, /正在下载 96 MB（共 240 MB）…/);
+	assert.match(group.textContent!, /正在下载 97 MB（共 241 MB）…/);
 	assert.ok([...group.querySelectorAll<HTMLButtonElement>("button")].some(button => button.textContent === "取消"));
 });
 
@@ -524,4 +524,56 @@ for (const engine of ["openai", "groq", "custom"] as const) test(`${engine} show
 	await click(byTest("dictation-language-multi"));
 	assert.equal(f.state.record.dictation?.language, "multi");
 	assert.match(trigger().textContent!, /Automatic/);
+});
+
+test("choosing DeepSeek shows the shared key row, cloud billing notice, and missing-key guidance without touching local models", async () => {
+	const f = await fixture();
+	const { KeysSection } = await import("../components/settings/keys-section.tsx");
+	await f.render(<KeysSection />);
+	await click(byTest("dictation-engine"));
+	await click(byTest("dictation-engine-deepseek"));
+	assert.equal(f.state.record.dictation?.engine, "deepseek");
+	assert.match(byTest("dictation-engine").textContent!, /DeepSeek/);
+	const group = byTest("group-dictation");
+	assert.ok(group.querySelector('[data-testid="dictation-key-deepseek"]'));
+	assert.match(group.textContent!, /DeepSeek API key/);
+	assert.match(group.textContent!, /not set/);
+	assert.match(group.textContent!, /Add a DeepSeek API key above to use cloud speech recognition\. The key is shared with DeepSeek models\./);
+	assert.match(group.textContent!, /sent to DeepSeek speech recognition using your DeepSeek API key\. DeepSeek bills by audio duration\. Recordings are limited to 120 seconds; Qingxue does not store the audio\./);
+	assert.equal(group.querySelector('[data-testid="dictation-deepseek-ready"]'), null);
+	assert.equal(byTest("row-dictation-language"), null, "DeepSeek detects the language itself");
+	assert.equal(f.state.localRequests.length, 0, "a cloud engine never queries local models");
+	// The missing-key flow deep-links to this row; clicking it unfolds the inline editor.
+	await click(byTest("dictation-key-deepseek-row"));
+	assert.ok(byTest("dictation-key-deepseek-input"));
+});
+
+test("DeepSeek shows a ready state when the shared DEEPSEEK_API_KEY is stored", async () => {
+	const f = await fixture();
+	f.state.record.dictation = { engine: "deepseek", language: "en" };
+	f.state.keys = [{ id: "DEEPSEEK_API_KEY", info: null, present: true, masked: "…test (17 chars)", source: "file", shadowedByEnv: false }];
+	await act(async () => { notifySettingsSaved("dictation"); });
+	const { KeysSection } = await import("../components/settings/keys-section.tsx");
+	await f.render(<KeysSection />);
+	const group = byTest("group-dictation");
+	assert.ok(byTest("dictation-deepseek-ready"));
+	assert.equal(byTest("dictation-deepseek-missing-key"), null);
+	assert.match(group.textContent!, /DeepSeek cloud speech recognition is ready\. The key is shared with DeepSeek models\./);
+	const keyRow = group.querySelector('[data-testid="dictation-key-deepseek"]');
+	assert.ok(keyRow);
+	assert.match(keyRow.textContent!, /…test/);
+});
+
+test("the Chinese settings card shows DeepSeek cloud guidance in Chinese", async () => {
+	const f = await fixture(false, "zh-CN");
+	f.state.record.dictation = { engine: "deepseek", language: "en" };
+	await act(async () => { notifySettingsSaved("dictation"); });
+	const { KeysSection } = await import("../components/settings/keys-section.tsx");
+	await f.render(<KeysSection />);
+	assert.match(byTest("dictation-engine").textContent!, /DeepSeek（云端）/);
+	const group = byTest("group-dictation");
+	assert.match(group.textContent!, /DeepSeek API 密钥/);
+	assert.match(group.textContent!, /请在上方添加 DeepSeek API 密钥以使用云端语音识别。该密钥与 DeepSeek 模型服务共用。/);
+	assert.match(group.textContent!, /DeepSeek 按录音时长计费/);
+	assert.match(group.textContent!, /单次录音最长 120 秒/);
 });

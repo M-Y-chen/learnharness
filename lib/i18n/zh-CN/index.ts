@@ -5,6 +5,7 @@
  * (scripts/check-i18n.mjs flags conflicts).
  */
 import app from "./app.json";
+import account from "./account.json";
 import chat from "./chat.json";
 import common from "./common.json";
 import electron from "./electron.json";
@@ -20,6 +21,7 @@ import voice from "./voice.json";
 const catalog: Record<string, string> = {
 	...common,
 	...app,
+	...account,
 	...chat,
 	...settings,
 	...graph,

@@ -34,7 +34,7 @@
   "A ChatGPT sign-in is already pending.": "已有一个 ChatGPT 登录正在进行中。",
   "ChatGPT sign-in is unavailable in browser-only mode.": "仅浏览器模式下无法登录 ChatGPT。",
   "ChatGPT sign-in failed. Try again; no API-key fallback was used.": "ChatGPT 登录失败，请重试；未回退到 API 密钥。",
-  "Return to LearnHarness to view the sign-in result. You may close this tab.": "请返回 LearnHarness 查看登录结果，可以关闭此标签页。",
+  "Return to Qingxue to view the sign-in result. You may close this tab.": "请返回轻学查看登录结果，可以关闭此标签页。",
   "ChatGPT account": "ChatGPT 账户",
   "The saved connection could not be read or written safely. Reopen the app or reconnect after resolving the credential-file problem.": "无法安全读取或写入已保存的连接。请重新打开应用，或解决凭据文件问题后重新连接。",
   "Sign-in did not complete. Try connecting again.": "登录未完成，请重新连接。",

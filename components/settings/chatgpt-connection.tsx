@@ -11,10 +11,10 @@ import type { Locale } from "@/lib/i18n/locale.ts";
 import { useLocale, useT } from "@/lib/i18n/react.tsx";
 import { translate, translateKnown } from "@/lib/i18n/translate.ts";
 
-export const CHATGPT_NOTICE = "LearnHarness stores your ChatGPT account details and credentials in an unencrypted local file on this device. When this connection is used, relevant conversation context, learning material, and tool results are sent directly to OpenAI. ChatGPT plan limits apply; any additional credits are authorized and managed in ChatGPT, not LearnHarness.";
+export const CHATGPT_NOTICE = "Qingxue stores your ChatGPT account details and credentials in an unencrypted local file on this device. When this connection is used, relevant conversation context, learning material, and tool results are sent directly to OpenAI. ChatGPT plan limits apply; any additional credits are authorized and managed in ChatGPT, not Qingxue.";
 export function chatGPTNotice(web = false, locale: Locale = "en"): string {
-	const location = web ? translate(locale, "on the machine running LearnHarness") : translate(locale, "on this device");
-	const notice = translate(locale, "LearnHarness stores your ChatGPT account details and credentials in an unencrypted local file {location}. When this connection is used, relevant conversation context, learning material, and tool results are sent directly to OpenAI. ChatGPT plan limits apply; any additional credits are authorized and managed in ChatGPT, not LearnHarness.", { location });
+	const location = web ? translate(locale, "on the machine running Qingxue") : translate(locale, "on this device");
+	const notice = translate(locale, "Qingxue stores your ChatGPT account details and credentials in an unencrypted local file {location}. When this connection is used, relevant conversation context, learning material, and tool results are sent directly to OpenAI. ChatGPT plan limits apply; any additional credits are authorized and managed in ChatGPT, not Qingxue.", { location });
 	return web ? `${notice} ${translate(locale, "Complete ChatGPT sign-in in a browser on that same machine.")}` : notice;
 }
 export const CHATGPT_BACKGROUND_HINT = "Background work counts toward your ChatGPT plan usage.";
@@ -276,7 +276,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 			</> : dialog.kind === "manage" && dialog.confirm ? <div data-testid="chatgpt-disconnect-confirmation">
 				<p className="mt-3 text-sm font-semibold text-error">{t("Disconnect account?")}</p>
 				<p className="mt-3 text-xs text-foreground">{managed?.email || t("ChatGPT account")}</p>
-				<p className="mt-3 text-xs text-muted-foreground">{web ? t("This removes the saved account and its credentials from the machine running LearnHarness.") : t("This removes the saved account and its credentials from this device.")}</p>
+				<p className="mt-3 text-xs text-muted-foreground">{web ? t("This removes the saved account and its credentials from the machine running Qingxue.") : t("This removes the saved account and its credentials from this device.")}</p>
 				{context.error && <p role="alert" className="mt-3 text-xs text-error">{context.error}</p>}
 				<div className="mt-4 flex items-center justify-end gap-2">
 					<Button variant="ghost" size="sm" disabled={busy} onClick={close}>{t("Cancel")}</Button>

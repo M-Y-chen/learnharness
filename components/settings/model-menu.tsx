@@ -119,7 +119,7 @@ export function ModelMenuList({
 				renderItem={(m) => <>
 					<span className="flex items-center justify-between gap-2">
 						<span className="truncate text-card-foreground">{m.name}</span>
-						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? t("Billing is determined by your external CLI configuration; LearnHarness does not estimate it.") : subscriptionLabel(`${m.provider}:${m.id}`) ? t("Subscription connection") : m.cost ? t("USD per 1M tokens in/out") : t("Price unavailable")}>
+						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? t("Billing is determined by your external CLI configuration; Qingxue does not estimate it.") : subscriptionLabel(`${m.provider}:${m.id}`) ? t("Subscription connection") : m.cost ? t("USD per 1M tokens in/out") : t("Price unavailable")}>
 							{m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? t("CLI billing") : subscriptionLabel(`${m.provider}:${m.id}`) ?? priceLabel(m.cost, locale)}
 						</span>
 					</span>

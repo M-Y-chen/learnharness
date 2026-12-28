@@ -87,11 +87,14 @@ buildPluginAuthoring({ root: ROOT, standalone: true });
 // plugins/ (authoring sources/tests), dist/ (previous installers), and the development Electron
 // runtime (the demo helper's dev-only require). Neither belongs in the
 // server: packaged helpers use process.execPath, the app's own binary.
+// supabase/ holds the account backend schema/docs/tests and is never a
+// runtime asset; a package.json scan from unrelated routes can trace
+// supabase/tests/package.json into the standalone root.
 // Remove ONLY these standalone-root paths AFTER tracing — excluding a
 // generic dist/** earlier broke pi-ai / pi-agent-core's runtime dist/.
 // Never touch ROOT/dist or ROOT/node_modules/electron (the running app
 // and the build runtime); native canvas/resvg packages stay untouched.
-for (const extra of ["plugins", "dist", path.join("node_modules", "electron")]) {
+for (const extra of ["plugins", "dist", "supabase", path.join("node_modules", "electron")]) {
 	const target = path.join(STANDALONE, extra);
 	if (exists(target)) {
 		fs.rmSync(target, { recursive: true, force: true });
@@ -106,7 +109,7 @@ for (const extra of ["plugins", "dist", path.join("node_modules", "electron")]) 
 const curatedEntries = fs.readdirSync(STANDALONE).sort();
 console.log(`[build-server] curated payload roots (${curatedEntries.length}): ${curatedEntries.join(", ")}`);
 for (const extra of curatedEntries) {
-	if (["AGENTS.md", "app", "components", "docs", "electron", "tests"].includes(extra)) {
+	if (["AGENTS.md", "app", "components", "docs", "electron", "tests", "supabase"].includes(extra)) {
 		console.error(`[build-server] REFUSING: standalone contains unexpected repository entry: ${extra}`);
 		process.exit(1);
 	}

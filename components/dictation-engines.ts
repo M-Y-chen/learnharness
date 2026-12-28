@@ -1,6 +1,6 @@
 "use client";
 
-import { deepgramListenUrl, DICTATION_MAX_PCM_BYTES, DICTATION_ENGINES } from "@/src/core";
+import { deepgramListenUrl, DICTATION_ENGINES, dictationMaxPcmBytes } from "@/src/core";
 import type { DictationRunConfig } from "./dictation-preference";
 import { createTranslate, type TranslateFunction } from "@/lib/i18n/react.tsx";
 
@@ -159,16 +159,20 @@ function batchSession(config: DictationRunConfig, events: SessionEvents, t: Tran
 	let frames: Int16Array[] = [];
 	let bytes = 0;
 	let finishing = false;
+	// DeepSeek's cloud API accepts at most 120 seconds; every other batch
+	// engine keeps the ten-minute buffer. Reaching the bound stops recording
+	// and uploads the clip just like the ten-minute limit always did.
+	const maxPcmBytes = dictationMaxPcmBytes(config.engine);
 	const label = config.engine === "sensevoice" ? t("SenseVoice (on-device)") : DICTATION_ENGINES.find(engine => engine.id === config.engine)!.label;
 	return {
 		result: done.result,
 		connect: events.ready,
 		push(frame) {
 			if (finishing || controller.signal.aborted) return;
-			const remaining = DICTATION_MAX_PCM_BYTES - bytes;
+			const remaining = maxPcmBytes - bytes;
 			if (frame.byteLength > remaining) frame = frame.slice(0, remaining / 2);
 			if (frame.length) { frames.push(frame); bytes += frame.byteLength; }
-			if (bytes >= DICTATION_MAX_PCM_BYTES) events.limit();
+			if (bytes >= maxPcmBytes) events.limit();
 		},
 		finish() {
 			if (finishing || controller.signal.aborted) return;
@@ -214,12 +218,20 @@ export async function startDictationSession(config: DictationRunConfig, events: 
 	} else if (config.engine === "custom") {
 		if (!config.customBaseUrl || !config.customModel) throw new DictationSetupError(t("Set up the transcription server"), "dictation");
 	} else {
-		const keyId = config.engine === "openai" ? "OPENAI_API_KEY" : "GROQ_API_KEY";
+		// OpenAI, Groq and DeepSeek are BYOK cloud engines: refuse before
+		// opening the mic when the key is missing (the next click opens the
+		// matching dictation key row).
+		const keyId = config.engine === "openai" ? "OPENAI_API_KEY" : config.engine === "groq" ? "GROQ_API_KEY" : "DEEPSEEK_API_KEY";
 		const response = await fetch("/api/keys", { signal });
 		const body = await response.json() as { keys?: { id: string; present: boolean }[] };
 		if (!response.ok || !Array.isArray(body.keys)) throw new Error(t("Could not check dictation credentials"));
 		if (!body.keys.some(key => key.id === keyId && key.present)) {
-			throw new DictationSetupError(config.engine === "openai" ? t("Dictation needs an OpenAI API key") : t("Dictation needs a Groq API key"), "dictation");
+			throw new DictationSetupError(
+				config.engine === "openai" ? t("Dictation needs an OpenAI API key")
+					: config.engine === "groq" ? t("Dictation needs a Groq API key")
+						: t("Dictation needs a DeepSeek API key"),
+				"dictation",
+			);
 		}
 	}
 	return batchSession(config, events, t);

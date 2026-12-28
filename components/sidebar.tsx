@@ -39,6 +39,7 @@ import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { InteractionLayersProvider, useInteractionLayers, useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { RecordingSign } from "@/components/recording-sign";
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
+import { AccountSidebarEntry } from "@/components/account/account-sidebar-entry.tsx";
 import { createTranslate, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
 
 /**
@@ -1109,6 +1110,11 @@ function SessionsSidebar() {
 					    flex-1, so this pins to the bottom. Sidebar closed = the
 					    learner opted out (no ambient signal, user decision). */}
 					<ActivitySection />
+
+					{/* Account cloud entry (Qingxue account sync): signed-out users see
+					    "Account"; signed-in users see their nickname + sync dot. Opens
+					    Settings → Account & sync. */}
+					<AccountSidebarEntry />
 
 					{/* Settings entry (settings-app wave): same row language as
 					    New session — quiet, bottom-pinned, opens the centered

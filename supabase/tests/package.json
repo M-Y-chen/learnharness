@@ -1,0 +1,14 @@
+{
+  "name": "qingxue-supabase-contract-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local (PGlite) contract + RLS tests for supabase/schema.sql — no real Supabase project or keys required.",
+  "type": "module",
+  "scripts": {
+    "test": "node verify-schema.mjs",
+    "e2e:real": "node e2e-real.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

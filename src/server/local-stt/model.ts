@@ -12,6 +12,11 @@ export interface LocalSttModelFile {
 	name: string;
 	size: number;
 	sha256: string;
+	/** Repository for artifacts that live outside the model's main repo, such
+	 * as the shared Silero VAD model. Defaults to the model spec's repo. */
+	repo?: string;
+	/** Pinned revision for a file-specific repository. */
+	revision?: string;
 }
 
 export interface LocalSttModelSpec {
@@ -44,7 +49,8 @@ export const PARAKEET_V3: LocalSttModelSpec = {
 };
 
 /** FunAudioLLM SenseVoiceSmall (FunASR Model License v1.1), int8 export by the
- * sherpa-onnx project. Five languages: zh, en, ja, ko, yue. */
+ * sherpa-onnx project, plus the shared Silero VAD model (MIT, Silero Team)
+ * that segments speech before recognition. Five languages: zh, en, ja, ko, yue. */
 export const SENSEVOICE_SMALL: LocalSttModelSpec = {
 	id: "sensevoice-small-int8",
 	label: "SenseVoice Small",
@@ -53,6 +59,13 @@ export const SENSEVOICE_SMALL: LocalSttModelSpec = {
 	files: [
 		{ name: "model.int8.onnx", size: 239_233_841, sha256: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51" },
 		{ name: "tokens.txt", size: 315_894, sha256: "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc" },
+		{
+			name: "silero_vad.onnx",
+			size: 1_807_522,
+			sha256: "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
+			repo: "csukuangfj/vad",
+			revision: "fba88cd2e921609e7675c3aaf51e0b9b295da4bc",
+		},
 	],
 };
 
@@ -61,7 +74,8 @@ export function modelOrigins(spec: LocalSttModelSpec): readonly string[] {
 }
 
 export function modelFileUrl(spec: LocalSttModelSpec, name: string, origin: string = modelOrigins(spec)[0]!): string {
-	return `${origin.replace(/\/+$/, "")}/${spec.repo}/resolve/${spec.revision}/${encodeURIComponent(name)}`;
+	const file = spec.files.find((candidate) => candidate.name === name);
+	return `${origin.replace(/\/+$/, "")}/${file?.repo ?? spec.repo}/resolve/${file?.revision ?? spec.revision}/${encodeURIComponent(name)}`;
 }
 
 export function modelBytes(spec: LocalSttModelSpec): number {
@@ -192,7 +206,20 @@ export function createLocalSttModel(options: LocalSttModelOptions) {
 			// here keeps the first request starting within download() itself.
 			const order = origins.length < 2 ? origins : await originOrder(download);
 			for (const file of spec.files) {
+				signal.throwIfAborted();
 				const target = path.join(partial, file.name);
+				// A model that gained an artifact (Silero VAD) reuses the files
+				// already published and verified in `dir`, so an upgrade only
+				// downloads what is missing instead of hundreds of MiB again.
+				// Only hash when a same-size file is already published: a fresh
+				// install keeps starting its first fetch synchronously.
+				const reusable = hasPublishedFile(file) ? await verifiedExisting(file) : null;
+				if (reusable) {
+					signal.throwIfAborted();
+					fs.copyFileSync(reusable, target);
+					download.receivedBytes += file.size;
+					continue;
+				}
 				let lastFailure: unknown;
 				for (const origin of order) {
 					signal.throwIfAborted();
@@ -235,6 +262,33 @@ export function createLocalSttModel(options: LocalSttModelOptions) {
 		}).finally(() => { active = null; });
 		active = current;
 		return current.promise;
+	}
+
+	/** Is a same-size copy of `file` already published in `dir`? */
+	function hasPublishedFile(file: LocalSttModelFile): boolean {
+		try {
+			const stat = fs.lstatSync(path.join(dir, file.name));
+			return stat.isFile() && stat.size === file.size;
+		} catch {
+			return false;
+		}
+	}
+
+	/** Hash a file already published in `dir`; a model that gains an artifact
+	 * (Silero VAD) must not make users re-download the hundreds of MiB that are
+	 * already verified on disk. Returns null when the file does not match the
+	 * pinned size and hash. */
+	async function verifiedExisting(file: LocalSttModelFile): Promise<string | null> {
+		const candidate = path.join(dir, file.name);
+		try {
+			const stat = fs.lstatSync(candidate);
+			if (!stat.isFile() || stat.size !== file.size) return null;
+			const hash = createHash("sha256");
+			for await (const chunk of fs.createReadStream(candidate)) hash.update(chunk as Buffer);
+			return hash.digest("hex") === file.sha256 ? candidate : null;
+		} catch {
+			return null;
+		}
 	}
 
 	return {

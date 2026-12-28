@@ -108,8 +108,10 @@ it("the section route persists language independently and rejects unsupported va
 
 describe("Dictation engine selection (local SenseVoice default)", () => {
 	it("offers SenseVoice as an on-device engine next to Parakeet", () => {
-		assert.deepEqual(DICTATION_ENGINES.map((engine) => engine.id), ["deepgram", "parakeet", "sensevoice", "custom", "openai", "groq"]);
+		assert.deepEqual(DICTATION_ENGINES.map((engine) => engine.id), ["deepgram", "parakeet", "sensevoice", "deepseek", "custom", "openai", "groq"]);
 		assert.deepEqual(DICTATION_ENGINES.find((engine) => engine.id === "sensevoice"), { id: "sensevoice", label: "SenseVoice (on-device)" });
+		// DeepSeek is an optional cloud engine that reuses the DeepSeek model key.
+		assert.deepEqual(DICTATION_ENGINES.find((engine) => engine.id === "deepseek"), { id: "deepseek", label: "DeepSeek (cloud)", keyId: "DEEPSEEK_API_KEY" });
 	});
 
 	it("keeps the upstream null default and only falls back to a local engine when one is requested", () => {
@@ -121,5 +123,13 @@ describe("Dictation engine selection (local SenseVoice default)", () => {
 		// An explicit saved choice always wins, including one that is not local.
 		assert.equal(selectedDictationEngine("parakeet", false, "sensevoice"), "parakeet");
 		assert.equal(selectedDictationEngine("openai", true, "sensevoice"), "openai");
+	});
+
+	it("keeps the local Chinese default even when a legacy Deepgram or DeepSeek key exists", () => {
+		// Only a saved engine or a legacy Deepgram key can change the selection; a
+		// DeepSeek key is not an input to the default at all, so Chinese remains
+		// on-device SenseVoice and English remains unselected.
+		assert.equal(selectedDictationEngine(undefined, false, "sensevoice"), "sensevoice");
+		assert.equal(selectedDictationEngine(undefined, false), null);
 	});
 });

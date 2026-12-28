@@ -16,13 +16,13 @@ describe("i18n translate core", () => {
 	it("keeps English source text byte-identical in English mode", () => {
 		assert.equal(translate("en", "Cancel"), "Cancel");
 		assert.equal(translate("en", "Delete {name}?", { name: "Foo" }), "Delete Foo?");
-		assert.equal(translate("en", "LearnHarness {version} is ready", { version: "0.9.3" }), "LearnHarness 0.9.3 is ready");
+		assert.equal(translate("en", "Qingxue {version} is ready", { version: "0.9.3" }), "Qingxue 0.9.3 is ready");
 		assert.equal(translateTemplate("en", "Anything at all"), "Anything at all");
 	});
 
 	it("returns Simplified Chinese for translated keys", () => {
 		assert.equal(translate("zh-CN", "Cancel"), "取消");
-		assert.equal(translate("zh-CN", "LearnHarness {version} is ready", { version: "0.9.3" }), "LearnHarness 0.9.3 已就绪");
+		assert.equal(translate("zh-CN", "Qingxue {version} is ready", { version: "0.9.3" }), "轻学 0.9.3 已就绪");
 		assert.equal(translate("zh-CN", "Delete {name}?", { name: "Foo" }), "删除 Foo？");
 	});
 

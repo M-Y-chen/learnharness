@@ -84,6 +84,16 @@ test("the Chinese UI defaults to on-device SenseVoice only without a saved engin
 	assert.equal((await (await getSettings()).json()).dictationEngine, null, "English keeps the upstream null");
 });
 
+test("a DEEPSEEK_API_KEY enables the optional DeepSeek engine without ever becoming the default", async () => {
+	fs.writeFileSync(authFile, JSON.stringify({ ...fakeKeys, DEEPSEEK_API_KEY: "fake-deepseek" }));
+	writeSettings({ version: 1, dictation: { language: "en" } });
+	assert.equal((await (await getSettings()).json()).dictationEngine, null, "English keeps the upstream null");
+	writeSettings({ version: 1, general: { language: "zh-CN" }, dictation: { language: "en" } });
+	assert.equal((await (await getSettings()).json()).dictationEngine, "sensevoice", "Chinese still defaults to on-device SenseVoice");
+	writeSettings({ version: 1, dictation: { engine: "deepseek", language: "en" } });
+	assert.equal((await (await getSettings()).json()).dictationEngine, "deepseek", "only an explicit saved choice selects DeepSeek");
+});
+
 test("malformed persisted engine cannot fall back to a legacy Deepgram key", async () => {
 	fs.writeFileSync(authFile, JSON.stringify({ ...fakeKeys, DEEPGRAM_API_KEY: "fake-deepgram" }));
 	for (const raw of [

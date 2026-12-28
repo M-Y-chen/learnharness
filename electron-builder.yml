@@ -1,4 +1,17 @@
-# electron-builder config — LearnHarness desktop (macOS arm64; Windows/Linux x64).
+# electron-builder config — 轻学 Qingxue desktop (macOS arm64; Windows/Linux x64).
+#
+# Brand identity (Qingxue rebrand, 2026-12-27): this is the independent 轻学
+# fork of LearnHarness. appId / productName / userData are deliberately NEW so
+# the fork installs, updates and stores data beside — never over — the
+# official LearnHarness app:
+#   appId        com.mychen.qingxue       (NSIS GUID + Windows AUMID)
+#   productName  Qingxue                  (EXE/app/install dir, ASCII-safe)
+#   package name qingxue                  (NSIS per-user install dir: %LOCALAPPDATA%\Programs\qingxue;
+#                                          NOT "learnharness" — never shares the official install dir)
+#   userData     %APPDATA%\Qingxue        (electron/main.cjs app.setName)
+#   artifacts    Qingxue-<version>-x64-setup.exe, Qingxue-<version>-x64-portable.zip
+# The upstream LearnHarness attribution lives in README/LICENSE and in the
+# Windows "关于" info; it is not the product identity.
 #
 # Shape (fact-checked 2026-09-17):
 #   - the app's real server (.next/standalone, curated by
@@ -9,23 +22,24 @@
 #   - signed + notarized since 2026-10-08 (Developer ID Application cert in
 #     the login keychain; notary credentials in the LH_NOTARY keychain
 #     profile; the profile + team env vars are baked into desktop:dist).
-appId: com.learnharness.LearnHarness
-productName: LearnHarness
+appId: com.mychen.qingxue
+productName: Qingxue
+# Windows EXE version info / about metadata: the product identity is Qingxue,
+# while the factual upstream attribution stays visible in the copyright line.
+copyright: "Copyright © 2026 Qingxue contributors · Based on LearnHarness © Amos Blomqvist (AGPL-3.0)"
 directories:
   output: dist
-# Icons (owner ruling, 2026-10-13) — per-platform sources in build/:
-#   mac   build/icon.icon  — the Icon Composer document (layered Liquid
-#         Glass); actool (Xcode 26+) compiles Assets.car (CFBundleIconName,
-#         macOS 26+ renders the true layered icon) + an actool fallback icns
-#         capped at 256px, which scripts/after-pack.cjs swaps for the
-#         hand-packed full-res build/icon.icns (pre-Tahoe keeps 16→1024).
-#         Requires actool ≥ 26: desktop:dist injects DEVELOPER_DIR locally;
-#         the release workflow's mac job runs setup-xcode.
-#   win   build/icon.ico  — generated (16→256) from the flat design by
+# Icons — original 轻学 Qingxue brand artwork (an open book + guiding star,
+# shared with the Android app). No upstream spiral remains.
+#   win   build/icon.ico  — generated (16→256) from build/icon-flat.svg by
 #         scripts/make-icons.mjs.
 #   linux build/icon.png  — 512×512, same script. Rounded squircle with
-#         baked transparency on both (owner ruling) — Windows/Linux don't
-#         mask, the shape ships in the artwork.
+#         baked transparency on both — Windows/Linux don't mask, the shape
+#         ships in the artwork.
+#   mac   build/icon.icns — generated from the same artwork by
+#         scripts/make-icons.mjs. The upstream layered Icon Composer
+#         document was removed with the rebrand; scripts/after-pack.cjs still
+#         swaps in the full-res icns after packing.
 files:
   # Only the shell goes into the asar. ORDER IS LOAD-BEARING (payload
   # wave, 2026-09-24): electron-builder's dependency collector packs the
@@ -96,6 +110,12 @@ extraResources:
     to: licenses/onnxruntime.txt
   - from: docs/licenses/onnxruntime-third-party.txt
     to: licenses/onnxruntime-third-party.txt
+  # Voice upgrade (2026-12-27): Silero VAD model/license attribution and the
+  # DeepSeek ASR adapter's DSH (MIT) attribution.
+  - from: docs/licenses/silero-vad.txt
+    to: licenses/silero-vad.txt
+  - from: docs/licenses/deepseek-harness.txt
+    to: licenses/deepseek-harness.txt
   # Copy from the PARENT dir (.next), not .next/standalone itself:
   # electron-builder hard-excludes a copy's root node_modules and the
   # default no-filter pattern is a literal path match (empirically both
@@ -114,7 +134,7 @@ mac:
   extraResources:
     - from: electron/server-title-guard.cjs
       to: server-title-guard.cjs
-  icon: build/icon.icon
+  icon: build/icon.icns
   # zip rides next to dmg (flipped 2026-10-08): Squirrel.Mac — Electron's
   # macOS auto-updater — installs from ZIP and cannot read DMGs. DMG is
   # for humans; ZIP + blockmap are the updater's payload.
@@ -134,7 +154,7 @@ mac:
   # Laid for the STT milestone (researcher-verified): the TCC mic prompt
   # reads this string; macOS asks regardless of Electron's own handlers.
   extendInfo:
-    NSMicrophoneUsageDescription: "LearnHarness uses the microphone only for speech-to-text input into your sessions."
+    NSMicrophoneUsageDescription: "Qingxue uses the microphone only for speech-to-text input into your sessions."
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   # Signing + notarization (flipped 2026-10-08): identity auto-detects the
@@ -162,6 +182,11 @@ dmg:
 afterPack: scripts/after-pack.cjs
 win:
   icon: build/icon.ico
+  # EXE file name: Qingxue.exe (ASCII-safe). The per-user install directory
+  # is %LOCALAPPDATA%\Programs\qingxue (from package.json name "qingxue",
+  # never the official …\Programs\learnharness), and the visible shortcut /
+  # uninstall entry read 轻学 (see nsis below).
+  executableName: Qingxue
   target:
     - target: nsis
       arch:
@@ -174,8 +199,18 @@ win:
 nsis:
   oneClick: true
   perMachine: false
+  # Product identity stays Qingxue (EXE/dir/artifact), while what the user
+  # sees in Start menu / Desktop / Apps & features is the Chinese brand 轻学.
+  shortcutName: 轻学
+  uninstallDisplayName: "轻学 ${version}"
+  # Keep old LearnHarness data untouched: the new brand uses its own userData
+  # directory (%APPDATA%\Qingxue), so uninstalling never deletes it.
+  deleteAppDataOnUninstall: false
 linux:
   icon: build/icon.png
+  # Pin the executable / WM_CLASS to the new identity; the .desktop filename
+  # comes from package.json "desktopName" (qingxue.desktop).
+  executableName: qingxue
   target:
     - target: AppImage
       arch:
@@ -197,7 +232,11 @@ publish:
   # would be a leak. desktop:dist passes no --publish flag, so builds never
   # upload; publishing happens at release time (GH_TOKEN + --publish).
   - provider: github
-    owner: amosblomqvist
+    # 轻学 fork target: releases and the electron-updater feed belong to this
+    # fork's repository, never the upstream LearnHarness repo. Automatic
+    # updates stay disabled by default in this fork (LH_ENABLE_UPDATES gate
+    # in electron/main.cjs); upstream attribution is factual only.
+    owner: M-Y-chen
     repo: learnharness
     # All three CI jobs contribute assets; only the owner publishes it.
     releaseType: draft

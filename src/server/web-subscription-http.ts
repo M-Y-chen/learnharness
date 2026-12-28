@@ -20,7 +20,7 @@ function error(message: string, status: number) { return Response.json({ error: 
 export async function subscriptionControlsResponse(request: Request): Promise<Response> {
 	const locale = currentUiLocale();
 	if (!webSubscriptionsEnabled()) return error(translate(locale, "Web subscription controls are unavailable in desktop-owned mode."), 404);
-	if (!authorized(request)) return error(translate(locale, "Subscription controls require a same-origin LearnHarness request."), 403);
+	if (!authorized(request)) return error(translate(locale, "Subscription controls require a same-origin Qingxue request."), 403);
 	try {
 		if (request.method === "GET") return Response.json(await webSubscriptionStatus(), { headers: HEADERS });
 		if (request.method !== "POST") return error(translate(locale, "Unsupported method."), 405);
@@ -56,7 +56,7 @@ export async function subscriptionBrowserResponse(request: Request): Promise<Res
 	const locale = currentUiLocale();
 	if (!webSubscriptionsEnabled()) return error(translate(locale, "Unavailable."), 404);
 	const origin = subscriptionRequestOrigin(request);
-	if (!origin || (request.method === "POST" ? !authorized(request) : request.headers.get("sec-fetch-site") !== "same-origin")) return error(translate(locale, "Open sign-in from LearnHarness."), 403);
+	if (!origin || (request.method === "POST" ? !authorized(request) : request.headers.get("sec-fetch-site") !== "same-origin")) return error(translate(locale, "Open sign-in from Qingxue."), 403);
 	const id = new URL(request.url).searchParams.get("id");
 	if (!id || !/^[0-9a-f-]{36}$/.test(id)) return error(translate(locale, "This sign-in action is no longer available."), 410);
 	const target = await webSubscriptionOwner().takeBrowserAction(id, origin);

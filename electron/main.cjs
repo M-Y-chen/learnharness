@@ -1,5 +1,12 @@
 /**
- * LearnHarness — the Electron shell (wrapper milestone, 2026-09-17).
+ * 轻学 Qingxue — the Electron shell.
+ *
+ * Brand (rebrand 2026-12-27): this is the independent 轻学 fork of
+ * LearnHarness (AGPL-3.0). PRODUCT_NAME = "Qingxue" drives the OS identity
+ * (app.name, userData, window title, EXE/app name), while Chinese UI reads
+ * 轻学. Upstream attribution lives in README/LICENSE and the About panel.
+ * Internal LH_* env vars, IPC channels, data file names and package
+ * identifiers are kept for compatibility and are NOT product branding.
  *
  * What this process is and is not:
  *   IS:  a thin launcher + security guard around the app's real server —
@@ -24,7 +31,7 @@
  *     would shadow every settings-page key change until restart.
  */
 
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog, screen } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog, screen, safeStorage } = require("electron");
 const { expandAppWindow } = require("./window-expansion.cjs");
 const { pickAttachmentPath } = require("./attachment-picker.cjs");
 const { attachContextMenu } = require("./context-menu.cjs");
@@ -36,6 +43,7 @@ const { attachSubscriptionChild, subscriptionControl } = require("./subscription
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
 const { repointDesktopEntries } = require("./desktop-entry.cjs");
 const { registerUIPreferences } = require("./ui-preferences.cjs");
+const { registerAccountStorage } = require("./account-store.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
 const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
@@ -48,15 +56,27 @@ const path = require("node:path");
 // renderer owns the number; this is the IPC widen target).
 const SIDEBAR_AUTOCLOSE = 928;
 
-const PRODUCT_NAME = "LearnHarness";
+/** OS / technical identity (ASCII-safe): app.name, userData, window title. */
+const PRODUCT_NAME = "Qingxue";
+/** Chinese user-facing brand shown in the zh-CN menu and About panel. */
+const BRAND_NAME_ZH = "轻学";
+/** Must match electron-builder.yml appId (NSIS shortcut AUMID on Windows). */
+const APP_ID = "com.mychen.qingxue";
+/** Factual upstream attribution — 轻学 is an independent derivative. */
+const UPSTREAM_URL = "https://github.com/amosblomqvist/learnharness";
 
-// APP NAME → userData (owner, 2026-10-10): the Application Support dir is
-// exactly "LearnHarness" in dev AND packaged. Packaged Electron would
-// otherwise derive it from package.json "name" (now lowercase
-// "learnharness"), and productName metadata alone doesn't reach app.name.
-// Must run before the LH_DEV_URL suffix below — dev becomes
-// "LearnHarness-dev".
+// APP NAME → userData: the profile dir is exactly "Qingxue" in dev AND
+// packaged — a NEW directory that never reads/writes the official
+// LearnHarness app's "%APPDATA%\LearnHarness" data. Packaged Electron would
+// otherwise derive it from package.json "name" ("qingxue", which also keeps
+// the NSIS install dir at %LOCALAPPDATA%\Programs\qingxue); productName
+// metadata alone doesn't reach app.name.
+// Must run before the LH_DEV_URL suffix below — dev becomes "Qingxue-dev".
 app.setName(PRODUCT_NAME);
+// Windows toast/notification identity: match the NSIS shortcut AUMID
+// (electron-builder derives it from appId), so notifications and the taskbar
+// group under 轻学 / Qingxue instead of the official LearnHarness app.
+if (process.platform === "win32") app.setAppUserModelId?.(APP_ID);
 const AUTH_FILE = () => path.join(app.getPath("userData"), "auth.json");
 const DATA_DIR = () => path.join(app.getPath("userData"), "data");
 
@@ -341,6 +361,10 @@ function createWindow(url, beforeLoad) {
 		width: 1440,
 		height: 900,
 		title: PRODUCT_NAME,
+		// The packaged app takes its icon from the EXE/desktop entry (new
+		// book+star artwork); the development shell uses the same PNG so the
+		// taskbar never shows Electron's default or the upstream mark.
+		...(!app.isPackaged && process.platform !== "darwin" ? { icon: path.join(__dirname, "..", "build", "icon.png") } : {}),
 		// Merged chrome (owner, 2026-09-17): the system title bar is gone;
 		// the app's own 60px header bands ARE the title bar. The traffic
 		// lights float over the sidebar's LH wordmark band, vertically
@@ -669,26 +693,70 @@ function menuLocalization() {
 	return { locale, t: createT(locale), localizeRoles: locale === "zh-CN" };
 }
 
+/** Factual upstream attribution shown in the About surface (never a product
+ *  name). Kept bilingual here: electron/i18n-zh.json owns the menu labels,
+ *  this legal line is new brand copy and is not in the upstream catalog. */
+function aboutAttribution(locale) {
+	const zh = locale === "zh-CN";
+	return zh
+		? `轻学 Qingxue 是基于 Amos Blomqvist 的 LearnHarness（AGPL-3.0）的独立衍生作品，非官方版本，不受上游项目背书。\n\n上游项目：${UPSTREAM_URL}\n许可证：GNU AGPL-3.0`
+		: `Qingxue is an independent derivative of LearnHarness by Amos Blomqvist (AGPL-3.0). It is unofficial and not affiliated with or endorsed by the upstream project.\n\nUpstream: ${UPSTREAM_URL}\nLicense: GNU AGPL-3.0`;
+}
+
+/** About surface. macOS uses the native panel (configured in installMenu);
+ *  Windows/Linux get a real dialog because there is no native About panel —
+ *  this is the in-app entry that carries the upstream attribution. */
+function showAboutDialog() {
+	const { locale, t } = menuLocalization();
+	const zh = locale === "zh-CN";
+	const brand = zh ? BRAND_NAME_ZH : PRODUCT_NAME;
+	const options = {
+		type: "info",
+		title: t("About {app}", { app: brand }),
+		message: `${brand} ${app.getVersion?.() ?? ""}`.trim(),
+		detail: aboutAttribution(locale),
+		buttons: [zh ? "确定" : "OK"],
+		noLink: true,
+	};
+	const win = BrowserWindow.getFocusedWindow?.() ?? BrowserWindow.getAllWindows()[0];
+	return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+}
+
 /** macOS needs an application menu with the Edit roles — without one,
  *  Cmd+C/V/A do nothing in the renderer. Everything else stays minimal. */
 function installMenu() {
 	const { locale, t } = menuLocalization();
 	const zh = locale === "zh-CN";
+	// 轻学 in Chinese UI; Qingxue in English UI / OS identity.
+	const brand = zh ? BRAND_NAME_ZH : PRODUCT_NAME;
+	// Native About panel (macOS; also Linux where supported): name + factual
+	// attribution. Windows gets the dialog below instead.
+	app.setAboutPanelOptions?.({
+		applicationName: brand,
+		applicationVersion: app.getVersion?.() ?? "",
+		copyright: `AGPL-3.0 · Based on LearnHarness by Amos Blomqvist`,
+		credits: aboutAttribution(locale),
+		website: UPSTREAM_URL,
+	});
 	// Role items keep Electron's role behavior. Add explicit Chinese labels
 	// only in Chinese mode so the English menu stays exactly upstream's.
 	const role = (name, key, params) => zh ? { role: name, label: t(key, params) } : { role: name };
 	const template = [
 		{
-			label: app.name,
+			label: brand,
 			submenu: [
-				role("about", "About {app}", { app: app.name }),
+				// macOS: Electron's native About panel. Windows/Linux: our own
+				// dialog so the entry exists and shows the upstream attribution.
+				process.platform === "darwin"
+					? role("about", "About {app}", { app: brand })
+					: { label: t("About {app}", { app: brand }), click: () => void showAboutDialog() },
 				// Manual checks report their result in Settings → General.
 				{ label: t("Check for Updates…"), click: () => checkForUpdatesFromMenu() },
 				{ type: "separator" },
-				role("hide", "Hide {app}", { app: app.name }),
+				role("hide", "Hide {app}", { app: brand }),
 				role("hideOthers", "Hide Others"),
 				{ type: "separator" },
-				role("quit", "Quit {app}", { app: app.name }),
+				role("quit", "Quit {app}", { app: brand }),
 			],
 		},
 		{ label: t("Edit"), submenu: [role("undo", "Undo"), role("redo", "Redo"), { type: "separator" }, role("cut", "Cut"), role("copy", "Copy"), role("paste", "Paste"), role("selectAll", "Select All")] },
@@ -807,6 +875,8 @@ async function main() {
 	}
 
 	registerUIPreferences({ ipcMain, BrowserWindow, trustedAppWindows, origin: new URL(url).origin, profile: app.getPath("userData") });
+	// Account cloud session tokens: safeStorage-encrypted in userData, narrow IPC only.
+	registerAccountStorage({ ipcMain, app, safeStorage, BrowserWindow, trustedAppWindows, origin: new URL(url).origin });
 
 	// Renderer controls contain no token/URL/code operation. The separate server
 	// child is the only recipient of credential leases over inherited IPC.
@@ -896,9 +966,17 @@ async function main() {
 		const fromFirstWindow = event => !firstWindow.isDestroyed() && event.sender === firstWindow.webContents &&
 			trustedSender(event, new URL(url).origin, BrowserWindow);
 		let messages;
-		if (app.isPackaged && !devUrl) {
+		// 轻学 rebrand: the packaged app's startup announcement feed
+		// (electron/startup-messages.cjs, learnharness.ai) promotes the official
+		// LearnHarness product and its download links. It is disabled by
+		// default so a new-brand window never shows upstream branding; a
+		// maintainer can opt back in explicitly with LH_ENABLE_UPSTREAM_FEED=1
+		// and is then responsible for the upstream content shown.
+		if (app.isPackaged && !devUrl && process.env.LH_ENABLE_UPSTREAM_FEED === "1") {
 			const { dismissalStore, startMessages } = require("./startup-messages.cjs");
 			messages = startMessages(firstWindow, dismissalStore(app.getPath("userData")), app.getVersion());
+		} else if (app.isPackaged && !devUrl) {
+			log("startup-message feed: upstream announcements disabled by default (LH_ENABLE_UPSTREAM_FEED=1 to opt in)");
 		}
 		ipcMain.handle("lh:startup-message:take", event => messages && fromFirstWindow(event) ? messages.take() : null);
 		ipcMain.handle("lh:startup-message:dismiss", (event, id) => !!messages && fromFirstWindow(event) && messages.dismiss(id));

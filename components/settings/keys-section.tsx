@@ -46,7 +46,7 @@ import { MenuShell } from "@/components/menu-shell";
 import { notifySettingsSaved } from "@/components/settings-signal";
 import { DictationLanguageSetting } from "@/components/dictation-language";
 import { useDictationLanguage } from "@/components/dictation-preference";
-import { CustomDictationSettings, DictationEngineSetting, GroqDictationModelSetting, LocalDictationSettings } from "./dictation-settings";
+import { CustomDictationSettings, DeepSeekDictationSettings, DictationEngineSetting, GroqDictationModelSetting, LocalDictationSettings } from "./dictation-settings";
 import type { Locale } from "@/lib/i18n/locale.ts";
 import { useLocale, useT } from "@/lib/i18n/react.tsx";
 import { translate, translateKnown } from "@/lib/i18n/translate.ts";
@@ -394,6 +394,9 @@ const DICTATION_KEY_ROWS = [
 	{ engine: "deepgram", id: "DEEPGRAM_API_KEY", row: "DEEPGRAM_API_KEY", label: "Deepgram API key", testid: "key-deepgram_api_key" },
 	{ engine: "openai", id: "OPENAI_API_KEY", row: "dictation:OPENAI_API_KEY", label: "OpenAI API key", testid: "dictation-key-openai" },
 	{ engine: "groq", id: "GROQ_API_KEY", row: "dictation:GROQ_API_KEY", label: "Groq API key", testid: "dictation-key-groq" },
+	// DeepSeek cloud speech recognition reuses the DeepSeek model key; the row
+	// is a second editor for the same DEEPSEEK_API_KEY, scoped to this group.
+	{ engine: "deepseek", id: "DEEPSEEK_API_KEY", row: "dictation:DEEPSEEK_API_KEY", label: "DeepSeek API key", testid: "dictation-key-deepseek" },
 ] as const;
 const CUSTOM_DICTATION_ROW = "dictation:custom";
 const isDictationEditor = (row: string | null) => row === CUSTOM_DICTATION_ROW || DICTATION_KEY_ROWS.some(item => item.row === row);
@@ -540,6 +543,7 @@ export function KeysSection({
 
 	const { providerRows, toolRows, unknownRows, addable } = classifyKeys(statuses, providers);
 	const deepgram = toolRows.find(status => status.id === "DEEPGRAM_API_KEY")!;
+	const deepseekKeyPresent = statuses.some(status => status.id === "DEEPSEEK_API_KEY" && status.present);
 
 
 	async function saveNewProvider(p: ProviderKeyInfo, value: string) {
@@ -663,7 +667,7 @@ export function KeysSection({
 				})}
 				<CustomDictationSettings shown={engine === "custom"} expanded={openRow === CUSTOM_DICTATION_ROW}
 					onToggle={() => toggleDictationEditor(CUSTOM_DICTATION_ROW)} onFold={() => foldDictationEditor(CUSTOM_DICTATION_ROW)} />
-				{engine === "parakeet" || engine === "sensevoice" ? <LocalDictationSettings key={engine} engine={engine} /> : engine != null && <>
+				{engine === "parakeet" || engine === "sensevoice" ? <LocalDictationSettings key={engine} engine={engine} /> : engine === "deepseek" ? <DeepSeekDictationSettings keyPresent={deepseekKeyPresent} /> : engine != null && <>
 					{engine === "groq" && <GroqDictationModelSetting />}
 					<DictationLanguageSetting />
 					{engine === "deepgram" && <p data-testid="dictation-setup-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">

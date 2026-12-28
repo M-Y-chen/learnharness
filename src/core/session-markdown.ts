@@ -48,6 +48,9 @@ export interface MarkdownContext {
 	failedOutputCalls?: ReadonlySet<string>;
 	/** Explicit export-only projection; omitted by model-facing callers. */
 	learnerRecord?: boolean;
+	/** Omit the provenance/time suffix from headings (cross-platform read-only
+	 *  transcript blocks, where the canonical message carries its own time). */
+	omitAnchors?: boolean;
 	/** The preceding matching call per result, never a later reuse of its id. */
 	answeredInputs?: ReadonlyMap<ToolResultMessage, Record<string, unknown>>;
 	selectedPractice?: NonNullable<ReturnType<typeof selectedPracticeHistoryOf>>;
@@ -346,7 +349,7 @@ export function messageMarkdown(
 ): string | null {
 	const role = (message as { role?: string }).role;
 	const learnerRecord = ctx?.learnerRecord === true;
-	const anchor = (anchors ? ` · ${mid}` : "") + (learnerRecord ? ` · ${formattedTime(message.timestamp)}` : "");
+	const anchor = ctx?.omitAnchors ? "" : (anchors ? ` · ${mid}` : "") + (learnerRecord ? ` · ${formattedTime(message.timestamp)}` : "");
 	const parts: string[] = [];
 
 	if (message.role === "custom" && message.customType === "selected-practice-dismissed") {
@@ -410,4 +413,55 @@ export function sessionMarkdown(
 		if (block !== null) blocks.push(block);
 	}
 	return blocks.join("\n\n");
+}
+
+/** One learner-visible block of a recorded session, for the cross-platform
+ *  read-only conversation (account sync). `role` groups learner-authored
+ *  content (user text, learner notes/submissions, dismissals) as "user" and
+ *  everything the session presented (teacher text, posed questions, check
+ *  cards, practice conclusions) as "assistant". */
+export interface ReadableTranscriptBlock {
+	/** Source message id (stable: it is the record message's own id). */
+	id: string;
+	role: "user" | "assistant";
+	/** Source message timestamp (ms since epoch); callers convert to ISO. */
+	timestamp: number;
+	markdown: string;
+}
+
+/** The same conservative learner-visible projection as the Markdown export
+ *  (`learnerRecord: true`), one block per record message that renders, with
+ *  no provenance anchors. Model reasoning, raw tool calls/arguments, failed
+ *  output calls, side conversations and other custom markers are excluded by
+ *  the shared projection; an unanswered posed question contributes only its
+ *  question text (never a key, options or explanation). */
+export function readableTranscriptBlocks(messages: ReadonlyArray<LhMessage>): ReadableTranscriptBlock[] {
+	const ctx = markdownContext(messages, true);
+	ctx.omitAnchors = true;
+	const blocks: ReadableTranscriptBlock[] = [];
+	for (const message of messages) {
+		const block = messageMarkdown(message, "", false, ctx);
+		if (block === null) continue;
+		blocks.push({
+			id: (message as { id?: string }).id || `message-${blocks.length}`,
+			role: readableBlockRole(message),
+			timestamp: typeof message.timestamp === "number" && Number.isFinite(message.timestamp) ? message.timestamp : NaN,
+			markdown: block,
+		});
+	}
+	return blocks;
+}
+
+function readableBlockRole(message: LhMessage): "user" | "assistant" {
+	if (message.role === "user") return "user";
+	if (message.role === "toolResult") return "assistant";
+	if (message.role === "custom") {
+		// Learner-authored content the projection renders: notes on a problem,
+		// plugin-problem submissions and dismissals. Everything else is
+		// teacher/system side.
+		return message.customType === "practice-thinking" || message.customType === "plugin-problem-submission" || message.customType === "selected-practice-dismissed"
+			? "user"
+			: "assistant";
+	}
+	return "assistant";
 }

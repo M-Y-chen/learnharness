@@ -1,6 +1,23 @@
 {
   "Unknown speech model.": "未知的语音模型。",
   "Download the SenseVoice speech model": "请先下载 SenseVoice 语音模型",
-  "Supports Chinese, English, Cantonese, Japanese, and Korean. Audio is processed on the machine running LearnHarness, without a cloud transcription service.": "支持中文、英文、粤语、日语和韩语。音频在运行 LearnHarness 的机器上处理，不使用云端转写服务。",
-  "Detected automatically": "自动识别"
+  "Supports Chinese, English, Cantonese, Japanese, and Korean. Silero VAD segments speech on-device. Audio is processed on the machine running Qingxue, without a cloud transcription service.": "支持中文、英文、粤语、日语和韩语。内置 Silero VAD 在本地完成语音分段。音频在运行轻学的机器上处理，不使用云端转写服务。",
+  "Detected automatically": "自动识别",
+  "DeepSeek (cloud)": "DeepSeek（云端）",
+  "DeepSeek API key": "DeepSeek API 密钥",
+  "Dictation needs a DeepSeek API key": "语音输入需要 DeepSeek API 密钥",
+  "DeepSeek speech recognition needs an API key. Add DEEPSEEK_API_KEY in Settings → Providers → Dictation.": "DeepSeek 语音识别需要 API 密钥。请在“设置 → 服务商 → 语音输入”中添加 DEEPSEEK_API_KEY。",
+  "DeepSeek speech recognition accepts recordings up to 120 seconds.": "DeepSeek 语音识别最长支持 120 秒录音。",
+  "DeepSeek rejected the API key. Check DEEPSEEK_API_KEY in Settings → Providers → Dictation and replace it if it is invalid or revoked.": "DeepSeek 拒绝了该 API 密钥。请在“设置 → 服务商 → 语音输入”中检查 DEEPSEEK_API_KEY，如已失效或被吊销请更换。",
+  "DeepSeek API balance is insufficient for speech recognition (402). Top up your DeepSeek account and try again.": "DeepSeek 账户余额不足，无法进行语音识别（402）。请充值后重试。",
+  "DeepSeek could not transcribe the recording: the audio is invalid, empty, or longer than 120 seconds.": "DeepSeek 无法转写该录音：音频无效、为空或超过 120 秒。",
+  "DeepSeek speech recognition is rate limited or busy ({status}). Wait a moment and try again.": "DeepSeek 语音识别当前限流或繁忙（{status}），请稍后重试。",
+  "DeepSeek speech recognition is unavailable ({status}). Try again later or switch to an on-device engine.": "DeepSeek 语音识别暂不可用（{status}）。请稍后重试，或切换到本地引擎。",
+  "DeepSeek speech recognition timed out. Try again or switch to an on-device engine.": "DeepSeek 语音识别超时。请重试，或切换到本地引擎。",
+  "DeepSeek is unreachable. Check your network connection and try again.": "无法连接 DeepSeek，请检查网络连接后重试。",
+  "DeepSeek returned an invalid transcription.": "DeepSeek 返回了无效的转写结果。",
+  "DeepSeek speech recognition failed ({status}). Try again later.": "DeepSeek 语音识别失败（{status}），请稍后重试。",
+  "Audio is recorded in your browser and sent to DeepSeek speech recognition using your DeepSeek API key. DeepSeek bills by audio duration. Recordings are limited to 120 seconds; Qingxue does not store the audio.": "录音在浏览器中采集，并使用你的 DeepSeek API 密钥发送到 DeepSeek 语音识别服务。DeepSeek 按录音时长计费。单次录音最长 120 秒；轻学不保存录音文件。",
+  "DeepSeek cloud speech recognition is ready. The key is shared with DeepSeek models.": "DeepSeek 云端语音识别已就绪。该密钥与 DeepSeek 模型服务共用。",
+  "Add a DeepSeek API key above to use cloud speech recognition. The key is shared with DeepSeek models.": "请在上方添加 DeepSeek API 密钥以使用云端语音识别。该密钥与 DeepSeek 模型服务共用。"
 }

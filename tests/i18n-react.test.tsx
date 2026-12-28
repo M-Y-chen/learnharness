@@ -17,7 +17,7 @@ function Probe() {
 	return (
 		<div data-locale={locale}>
 			<span data-testid="cancel">{t("Cancel")}</span>
-			<span data-testid="greeting">{t("LearnHarness {version} is ready", { version: "1.2.3" })}</span>
+			<span data-testid="greeting">{t("Qingxue {version} is ready", { version: "1.2.3" })}</span>
 			<span data-testid="rich">{t("Press {key} to send", { key: <kbd>Enter</kbd> })}</span>
 		</div>
 	);
@@ -28,7 +28,7 @@ describe("i18n React bindings", () => {
 		const html = renderToStaticMarkup(<Probe />);
 		assert.ok(html.includes('data-locale="en"'));
 		assert.ok(html.includes(">Cancel<"));
-		assert.ok(html.includes("LearnHarness 1.2.3 is ready"));
+		assert.ok(html.includes("Qingxue 1.2.3 is ready"));
 	});
 
 	it("SSR renders Simplified Chinese inside an I18nProvider", () => {
@@ -39,7 +39,7 @@ describe("i18n React bindings", () => {
 		);
 		assert.ok(html.includes('data-locale="zh-CN"'));
 		assert.ok(html.includes(">取消<"));
-		assert.ok(html.includes("LearnHarness 1.2.3 已就绪"));
+		assert.ok(html.includes("轻学 1.2.3 已就绪"));
 	});
 
 	it("interpolates React nodes in Chinese and English", () => {

@@ -156,3 +156,29 @@ export function useServerResync(cb: () => void): void {
 		};
 	}, [hub]);
 }
+
+/** Optional variants for components that may also render in isolation (tests,
+ *  embedded previews): identical behaviour when a hub exists, a no-op without
+ *  one. AccountProvider uses these because settings-dialog tests mount it
+ *  without the event provider. */
+export function useOptionalServerEvent<K extends ServerEventType>(type: K, cb: (payload: ServerEvents[K]) => void): void {
+	const hub = useContext(EventsContext);
+	const cbRef = useRef(cb);
+	cbRef.current = cb;
+	useEffect(() => {
+		if (!hub) return;
+		const off = hub.subscribe(type, (payload) => cbRef.current(payload));
+		return () => { off(); };
+	}, [hub, type]);
+}
+
+export function useOptionalServerResync(cb: () => void): void {
+	const hub = useContext(EventsContext);
+	const cbRef = useRef(cb);
+	cbRef.current = cb;
+	useEffect(() => {
+		if (!hub) return;
+		const off = hub.onResync(() => cbRef.current());
+		return () => { off(); };
+	}, [hub]);
+}

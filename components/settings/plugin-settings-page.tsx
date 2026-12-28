@@ -158,7 +158,7 @@ function CommunityUpdateSettings({ id, reportedError }: { id: string; reportedEr
 		</div>
 		{failure && <p role="alert" className="break-words text-xs text-destructive">{failure}</p>}
 		{suppressedVersion && <p className="break-words text-xs text-muted-foreground">{t("Version {version} couldn’t be updated. Automatic updates won’t retry that version on this build. Choose Update now to try again.", { version: suppressedVersion })}</p>}
-		{automaticUpdates !== undefined && <SettingsRow label={t("Automatic updates")} hint={t("Turning this on checks for updates at startup and at most daily. Verified updates finish the next time LearnHarness starts.")}>
+		{automaticUpdates !== undefined && <SettingsRow label={t("Automatic updates")} hint={t("Turning this on checks for updates at startup and at most daily. Verified updates finish the next time Qingxue starts.")}>
 			<Toggle label={t("Automatic updates")} checked={automaticUpdates} disabled={savingAutomatic} onChange={enabled => void setAutomatic(enabled)} />
 		</SettingsRow>}
 		{automaticError && <p role="alert" className="break-words text-xs text-destructive">{automaticError}</p>}
