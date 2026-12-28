@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#下载与安装">下载</a> ·
+  <a href="https://m-y-chen.github.io/">官网</a> ·
   <a href="#功能一览">功能</a> ·
   <a href="docs/README.md">文档</a> ·
   <a href="#许可与上游署名">许可与署名</a>
@@ -49,6 +50,8 @@
 - **社区插件目录**：社区插件列表仍来自上游社区数据源（`learnharness.ai/community-plugins.json`，第三方作者发布）；这只是功能数据源，不代表本二创版是官方版本或获得上游背书，插件内容归属各自作者。
 
 ## 下载与安装
+
+**官网**：<https://m-y-chen.github.io/>（产品介绍、界面预览、账号注册/登录与全部下载入口）。
 
 **Windows x64**：从 [Releases](https://github.com/M-Y-chen/learnharness/releases) 下载恢复品牌后的构建（当前：[v0.9.3-unofficial.1](https://github.com/M-Y-chen/learnharness/releases/tag/v0.9.3-unofficial.1)，发布标题 `LearnHarness 非官方二创版 v0.9.3-unofficial.1`）：
 
