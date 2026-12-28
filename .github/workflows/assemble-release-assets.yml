@@ -1,0 +1,84 @@
+name: Assemble split release assets
+
+# Utility for releases whose large binaries had to be uploaded in parts over a
+# slow link: downloads all parts from the given release, concatenates them in
+# order, verifies the expected SHA-256, uploads the single final assets, and
+# removes the temporary part assets. Triggered manually only.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose parts should be assembled"
+        required: true
+        type: string
+      spec:
+        description: "JSON: [{output, expected_sha256, parts:[asset names]}]"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assemble parts and verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          SPEC: ${{ inputs.spec }}
+        run: |
+          set -euo pipefail
+          mkdir -p parts work
+          printf '%s' "$SPEC" > spec.json
+          python3 - <<'PY'
+          import hashlib, json, os, shutil, subprocess
+          spec = json.load(open("spec.json"))
+          tag = os.environ["TAG"]
+          for item in spec:
+              out = item["output"]
+              names = item["parts"]
+              print("downloading", out, len(names), "parts", flush=True)
+              for n in names:
+                  subprocess.run(["gh", "release", "download", tag, "--repo", "M-Y-chen/learnharness", "--pattern", n, "--dir", "parts", "--clobber"], check=True)
+              with open("work/" + out, "wb") as dst:
+                  for n in names:
+                      with open("parts/" + n, "rb") as src:
+                          shutil.copyfileobj(src, dst, 8 * 1024 * 1024)
+              h = hashlib.sha256()
+              with open("work/" + out, "rb") as f:
+                  for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+                      h.update(chunk)
+              got = h.hexdigest()
+              assert got == item["expected_sha256"].lower(), "hash mismatch for %s: %s" % (out, got)
+              print("verified", out, got, flush=True)
+          PY
+      - name: Upload assembled assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          for f in work/*; do
+            gh release upload "$TAG" "$f" --repo M-Y-chen/learnharness --clobber
+          done
+      - name: Remove part assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          SPEC: ${{ inputs.spec }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$SPEC" > spec.json
+          python3 - <<'PY'
+          import json, os, subprocess
+          tag = os.environ["TAG"]
+          names = [n for item in json.load(open("spec.json")) for n in item["parts"]]
+          assets = json.loads(subprocess.check_output(["gh", "api", "repos/M-Y-chen/learnharness/releases/tags/" + tag, "--jq", ".assets"]))
+          by_name = {a["name"]: a["id"] for a in assets}
+          for n in names:
+              if n in by_name:
+                  subprocess.run(["gh", "api", "-X", "DELETE", "repos/M-Y-chen/learnharness/releases/assets/%s" % by_name[n]], check=True)
+                  print("deleted", n, flush=True)
+          PY
