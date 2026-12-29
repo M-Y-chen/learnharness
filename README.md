@@ -24,7 +24,7 @@
 
 **LearnHarness 非官方二创版**是一个本地优先的 AI 学习应用。你告诉它想学会什么，它会先找出你目前理解的边界，制定学习计划，一步一步讲解，用题卡检验你是否真的理解，再通过有针对性的练习把知识用起来；学过的要点会沉淀为持续积累的知识图谱，带到之后的学习中。
 
-桌面端面向 Windows/Web，安卓端是独立的「LearnHarness 非官方二创版」App。你自带模型 API Key（或使用自己已登录的 CLI/订阅连接），学习记录保存在本机。
+桌面端面向 Windows/Web，安卓端是独立的「LearnHarness 非官方二创版」App。**新安装默认可使用发布者提供的限免模型（免费体验，无需填 Key；经发布者 Supabase 代理转发给智谱 GLM-4.5-Flash，按设备/IP/全局每日限额）**；也可以自带模型 API Key，或使用自己已登录的 CLI/订阅连接。学习记录保存在本机。
 
 ## 与官方 LearnHarness 独立共存
 
@@ -53,12 +53,12 @@
 
 **官网**：<https://m-y-chen.github.io/>（产品介绍、界面预览、账号注册/登录与全部下载入口）。
 
-**Windows x64**：从 [Releases](https://github.com/M-Y-chen/learnharness/releases) 下载当前构建（[v0.10.0-unofficial.1](https://github.com/M-Y-chen/learnharness/releases/tag/v0.10.0-unofficial.1)，发布标题 `LearnHarness 非官方二创版 v0.10.0-unofficial.1`）：
+**Windows x64**：从 [Releases](https://github.com/M-Y-chen/learnharness/releases) 下载当前构建（[v0.11.0-unofficial.1](https://github.com/M-Y-chen/learnharness/releases/tag/v0.11.0-unofficial.1)，发布标题 `LearnHarness 非官方二创版 v0.11.0-unofficial.1`）：
 
-- **安装包**：`LearnHarness-unofficial-0.10.0-x64-setup.exe`（183,128,836 字节，约 174.65 MB；SHA-256 `765B13486A19C233CBAF79B1E55EF3074EFB619838616AE603288306832091B2`）。当前未签名，Windows 可能显示“未知发布者”或 SmartScreen 提示；安装后在开始菜单/桌面看到的是「LearnHarness 非官方二创版」，安装目录 `%LOCALAPPDATA%\Programs\qingxue`，卸载项显示「LearnHarness 非官方二创版 0.10.0」，EXE 文件名为 `Qingxue.exe`，EXE 的产品/版权信息显示 `LearnHarness 非官方二创版`（版权行含上游署名：Based on LearnHarness © Amos Blomqvist，AGPL-3.0）。
-- **便携版**：`LearnHarness-unofficial-0.10.0-win-x64-portable.zip`（239,631,429 字节，约 228.53 MB；SHA-256 `88EC31AA2A14EB56F35CA23C69907BBEA80F9957D1EFD7DDEFA36F372CFD22C0`），解压后运行 `Qingxue.exe`，无需安装。
+- **安装包**：`LearnHarness-unofficial-0.11.0-x64-setup.exe`（183,424,712 字节，约 174.93 MB；SHA-256 `582C4DD1E40FAE35738AB438AB2D0E5BFDCC7B93354B71576211450399518950`）。当前未签名，Windows 可能显示“未知发布者”或 SmartScreen 提示；安装后在开始菜单/桌面看到的是「LearnHarness 非官方二创版」，安装目录 `%LOCALAPPDATA%\Programs\qingxue`，卸载项显示「LearnHarness 非官方二创版 0.11.0」，EXE 文件名为 `Qingxue.exe`，EXE 的产品/版权信息显示 `LearnHarness 非官方二创版`（版权行含上游署名：Based on LearnHarness © Amos Blomqvist，AGPL-3.0）。
+- **便携版**：`LearnHarness-unofficial-0.11.0-win-x64-portable.zip`（239,968,606 字节，约 228.85 MB；SHA-256 `14D27A49B05FA85B95BD9B46398CA76F8CE23F2601F3B37D9D1059D0E07FE472`），解压后运行 `Qingxue.exe`，无需安装。
 
-当前构建已嵌入真实 Supabase 项目的**公共**配置（Project URL + `sb_publishable_…`；见[账号与云同步](#账号与云同步可选)）。更早的 `v0.9.3-zh.1` 仍是旧命名（LearnHarness 中文版）安装包，仅保留供回退/参考；旧版数据不会自动迁移到本二创版（两者数据目录不同）。
+当前构建已嵌入真实 Supabase 项目的**公共**配置（Project URL + `sb_publishable_…`；见[账号与云同步](#账号与云同步可选)）。**v0.11.0 新增默认免费体验**：新安装/尚未配置任何服务商时自动经发布者的 Supabase Edge Function 代理使用智谱 GLM-4.5-Flash，无需填写 Key、无需登录（每设备 50 / 每 IP 150 / 全局 1000 次模型请求/天，北京时间；代理不保存对话正文，上游智谱会收到完整上下文）；已有自己的 Key/订阅/自定义端点不受影响。详见 [免费体验模型](docs/free-tier.md)。`v0.10.0` 历史 Release 与资产保留供回退；更早的 `v0.9.3-zh.1` 仍是旧命名（LearnHarness 中文版）安装包，仅保留供回退/参考；旧版数据不会自动迁移到本二创版（两者数据目录不同）。
 
 **macOS / Linux**：打包配置保留，但本分支当前只提供 Windows x64 构建；其他平台需自行构建（macOS 签名/公证未配置）。
 
@@ -67,6 +67,7 @@
 ## 功能一览
 
 - **自适应教学**：先摸底定位理解边界 → 生成学习计划 → 分步讲解、随时追问 → 题卡检查理解 → 纠错后再继续。每一步都建立在你已经理解的内容上。
+- **免费体验（默认，限免）**：新安装/未配置任何服务商时自动启用，无需填写 Key 或登录；当前上游为智谱 GLM-4.5-Flash，经发布者 Supabase Edge Function 代理转发，默认每设备 50 次、每 IP 150 次、全局 1000 次模型请求/天（北京时间）。代理不保存对话内容；上游会收到完整上下文并受智谱条款约束；**不要发送敏感信息**。已有自己 Key/订阅/自定义端点的安装不会被切换；可随时在设置中改用自己的服务商。详见 [免费体验模型](docs/free-tier.md)。
 - **题卡与练习**：单选、多选、简答；作答前不展示答案与解析，提交后给出判分/点评与参考要点；练习会话会变换题型与情境，直到知识能脱离提示被想起来。
 - **出题设置与 FSRS-6 复习提醒**：可调摸底、每步检查、每知识点与自由练习的题量和难度（全局默认、知识点单独覆盖、本次会话覆盖；摸底/检查只有本次与全局），在新建学习/练习会话与开始复习时生效；学过的知识点自动进入 FSRS-6 复习队列，复习页提供月历、到期/逾期任务、稍后/暂停，复习会话内提供自评与下次日期预览；支持每日到期摘要、系统托盘与通知、开机自启和 `.ics` 导出。桌面复习会话复用练习的开放题（不是选择题卡），Flashcards 保持独立。详见 [出题设置与 FSRS-6 复习提醒](docs/review-and-quiz.md)。
 - **知识图谱**：把学到的内容沉淀为命题与推理链，记录来源会话；后续教学和练习可以直接使用，也可以导入自己的笔记。
@@ -75,7 +76,7 @@
 - **自带模型与服务**：DeepSeek、OpenAI、通义千问、Kimi、智谱 GLM、硅基流动、自定义 OpenAI 兼容端点（含本地模型服务）、ChatGPT 订阅连接、Claude Code CLI、Antigravity CLI 等，详见 [自定义服务商](docs/custom-providers.md) 与 [Claude Code](docs/claude-code.md)。
 - **插件**：内置核心插件（闪卡、编程题、画板、富代码块、随堂笔记等），以及可信的本地/社区插件；见[插件开发指南](docs/plugin-authoring.md)。
 - **界面语言**：默认简体中文；可在 **设置 → 通用 → 界面语言** 切换为 English。英文模式沿用上游英文文案；正式显示名（窗口标题、菜单、About、更新横幅标题）中英文均为 `LearnHarness 非官方二创版`，英文正文提示以 “this unofficial build” 指代本作。
-- **本地优先**：会话、设置、知识图谱与 API Key 默认只保存在本机；模型请求只发给你配置的服务商。完整说明见 [中文版与本地化说明](docs/localization.md)。
+- **本地优先**：会话、设置、知识图谱与 API Key 默认只保存在本机；使用自带 Key 时模型请求只发给你配置的服务商；使用默认「免费体验」时会经发布者 Supabase 代理转发给智谱（上游 Key 不在客户端；代理不保存正文，详见 [免费体验模型](docs/free-tier.md)）。完整说明见 [中文版与本地化说明](docs/localization.md)。
 
 ### 账号与云同步（可选）
 
@@ -112,14 +113,15 @@
 
 ## 你的 Key，你的数据
 
-- **自带 Key**：没有本二创版订阅或加价；费用取决于你的服务商、CLI 配置或本地模型。费用估算只针对已知 API 价格，不含订阅、CLI 或自定义端点。
+- **自带 Key 或免费体验**：没有本二创版订阅或加价；使用自己的 Key 时费用取决于你的服务商、CLI 配置或本地模型（费用估算只针对已知 API 价格，不含订阅、CLI 或自定义端点）。默认免费体验由发布者承担上游费用，额度有限且不承诺 SLA。
 - **本地存储**：会话、知识图谱、设置与 API Key 保存在你的机器上；学习记录是可直接查看的文件。
-- **外部服务**：模型请求经你配置的服务商；联网研究、DeepSeek 云端语音、云端/自定义转写也会访问外部服务（本地语音模型在显式下载后在本机运行，音频不离开本机）。本地存储不等于离线处理。
+- **外部服务**：使用自带 Key 时模型请求经你配置的服务商；使用免费体验时会经发布者 Supabase 代理转发给智谱。联网研究、DeepSeek 云端语音、云端/自定义转写也会访问外部服务（本地语音模型在显式下载后在本机运行，音频不离开本机）。本地存储不等于离线处理。
 - **可审查**：系统提示词可见、可编辑；应用以 AGPL-3.0 开源。
 
 ## 文档
 
 - [文档索引](docs/README.md) · [快速上手](docs/getting-started.md) · [架构](docs/architecture.md) · [快捷键](docs/keyboard.md) · [主题](docs/themes.md) · [桌面构建与发布](docs/desktop-release.md)
+- 免费体验（默认限免模型、限额与隐私）：[免费体验模型](docs/free-tier.md)
 - 出题与复习：[出题设置与 FSRS-6 复习提醒](docs/review-and-quiz.md)
 - 中文界面、安装包与共存说明：[中文版与本地化说明](docs/localization.md)
 - 语音模型：[SenseVoice + Silero VAD](docs/sensevoice-model.md) · [DeepSeek 云端语音（可选）](docs/deepseek-asr.md) · [Parakeet](docs/parakeet-model.md)

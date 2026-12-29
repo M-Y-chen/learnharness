@@ -8,6 +8,7 @@
 - [Keyboard shortcuts](keyboard.md) — defaults, rebinding, and navigation.
 - [Claude Code](claude-code.md) — use an installed CLI and troubleshoot its connection.
 - [Custom and local models](custom-providers.md) — configure an OpenAI-compatible endpoint.
+- [免费体验模型（发布者代理）](free-tier.md) — 默认限免模型、设备/IP/全局每日限额、隐私边界、部署与验证（中文）。
 - [Context, caching, and costs](compaction-accounting.md) — understand the session meters and advanced cache preferences.
 - [Learning-data skill](../skills/learnharness/SKILL.md) — a read-only guide and standalone readers for local learning records.
 - [LearnHarness 非官方二创版说明（中文优先、本地化与桌面版）](localization.md) — 品牌与共存、Windows 安装包、默认语言、汉化范围、i18n 结构与维护检查（中文）。

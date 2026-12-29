@@ -25,6 +25,7 @@ import { translate } from "../../lib/i18n/translate.ts";
 import { currentUiLocale } from "./locale.ts";
 import { piModels } from "../agent/models.ts";
 import { customProviderAvailable } from "./custom-provider.ts";
+import { freeTierDisplayName, isFreeTierBaseUrl } from "./free-tier.ts";
 import { chatGPTConnected, chatGPTModel, chatGPTModels, chatGPTStatus, refreshChatGPTModels } from "../agent/chatgpt-bridge.ts";
 import { NATIVE_SUBSCRIPTIONS } from "../core/contracts/subscriptions.ts";
 import { nativeSubscriptionId, nativeSubscriptionConnected, nativeSubscriptionModel, nativeSubscriptionModels, refreshSubscriptionModels } from "../agent/subscription-bridge.ts";
@@ -194,6 +195,13 @@ function keyedProviderIds(): Set<string> {
 	return new Set(catalogProviders().filter((p) => p.keyPresent).map((p) => p.id));
 }
 
+/** Whether any NON-custom model source is configured (provider key or native
+ *  subscription). Used by the free-tier bootstrap: an install with no keyed
+ *  provider is eligible for the publisher-funded default. */
+export function anyNonCustomProviderConfigured(): boolean {
+	return catalogProviders().some((p) => p.id !== CUSTOM_PROVIDER.id && p.keyPresent);
+}
+
 /** Project one catalog model to the client DTO. */
 export function toModelDto(model: Model<Api>): ModelDto {
 	return {
@@ -262,8 +270,14 @@ export function modelCatalog(): ModelCatalogResponse {
 export function modelCatalogHttp(): ModelCatalogHttpResponse {
 	const catalog = modelCatalog();
 	const catalogError = chatGPTStatus().catalogError;
+	// EffectiveSettings omits custom credential fields; the base URL alone
+	// identifies the publisher proxy for display purposes.
+	const freeTier = isFreeTierBaseUrl(effectiveSettings().customProvider?.baseUrl);
 	return {
 		...catalog,
+		...(freeTier
+			? { models: catalog.models.map((m) => (m.provider === CUSTOM_PROVIDER.id ? { ...m, name: freeTierDisplayName(currentUiLocale()) } : m)) }
+			: {}),
 		...(antigravityDiscoveryNeeded() ? { antigravityDiscoveryNeeded: true } : {}),
 		providers: catalog.providers.map((provider) => {
 			const error = provider.id === "chatgpt" ? catalogError : provider.id === ANTIGRAVITY_PROVIDER ? antigravityCatalogError() : undefined;

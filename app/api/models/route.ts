@@ -1,4 +1,5 @@
 import { currentUiLocale, modelCatalogHttp, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
+import { ensureFreeTier } from "@/src/server/free-llm";
 import type { ModelCatalogHttpRefreshResponse } from "@/src/core";
 import { translate } from "@/lib/i18n/translate.ts";
 
@@ -11,6 +12,10 @@ const headers = { "Cache-Control": "no-store" };
  * metadata; the existing connection catalogs still refresh independently.
  */
 export async function GET() {
+	// Default free tier: a fresh or keyless install is pointed at the publisher
+	// proxy before the catalog is built. Existing BYOK/subscription/custom
+	// configurations are left untouched (auto mode is a no-op for them).
+	await ensureFreeTier("auto").catch(() => {});
 	// This response already refreshes its catalog readers. Still publish connection
 	// status/authority changes, but don't invalidate the read that requested them.
 	await refreshConnectionCatalog(undefined, { notifyCatalogReaders: false });

@@ -45,6 +45,7 @@
     "node_modules",
     "dist",
     "dist-*",
-    ".next"
+    ".next",
+    "supabase"
   ]
 }

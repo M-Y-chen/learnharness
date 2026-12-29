@@ -432,7 +432,7 @@ describe("desktop packaging policy", () => {
 		// install to %LOCALAPPDATA%\Programs\qingxue instead of over the
 		// official LearnHarness directory (…\Programs\learnharness).
 		assert.equal(pkg.name, "qingxue", "retained package name → separate per-user install directory from official LearnHarness");
-		assert.equal(pkg.version, "0.10.0", "the unofficial release tag v0.10.0-unofficial.1 keeps version 0.10.0");
+		assert.equal(pkg.version, "0.11.0", "the unofficial release tag v0.11.0-unofficial.1 keeps version 0.11.0");
 	});
 
 	it("shows the restored display name while keeping the retained Qingxue technical identity", () => {
