@@ -142,6 +142,16 @@ npm run i18n:check   # 中英文案覆盖检查
 
 桌面端打包、Windows 安装包/便携版构建见 [desktop-release.md](docs/desktop-release.md)。所有内置界面与 AI 教学输出的中文化实现见 [localization.md](docs/localization.md)。
 
+### 0.11.0 验证记录（2026-12-29）
+
+- **类型检查**：`npx tsc --noEmit` 通过。`tsconfig.json` 排除 `supabase/`，避免 Next 构建误把 Deno Edge Function 当应用代码类型检查。
+- **自动化**：定向 19 个测试文件 **425 tests，422 pass / 3 fail**；3 个失败均在 `tests/model-catalog.test.ts` 的 Claude Code CLI 环境相关用例（依赖本机 Claude CLI 安装/opt-in，非本次改动）；新增 `tests/free-tier.test.ts` 4 项通过；`tests/desktop-platform.test.ts` 版本断言更新为 0.11.0。**本轮未重跑全量 `npm test`**，不宣称全量测试全绿。证据在仓库外 `free-llm/desktop-targeted-tests-final.log`。
+- **构建**：`npm run build`、`node scripts/smoke-provider-runtime.mjs`、`node scripts/build-server.mjs`、`node scripts/smoke-server.mjs --electron`、`npx electron-builder --win --x64 --publish never` 全部退出码 0；打包 EXE 的 ProductVersion/FileVersion 为 0.11.0。
+- **真实 GLM-4.5-Flash + 限额（28/28 通过）**：Edge 探针（`/models`、正文「你好」、工具调用 `get_weather({"city":"北京"})`、SSE 81 个 chunk）；设备 50 / IP 150 / 全局 1000 的边界 429 与余量头；同一设备 10 并发与 10 新设备并发的原子计数；9 天前计数清理；anon 读表/RPC 均 401；测试后 `free_llm_usage` 清零。详见 [free-tier.md](docs/free-tier.md) §6。
+- **打包版 E2E（`dist/win-unpacked`，隔离 profile/data，5/5 通过）**：全新 profile 自动写入免费端点（随机安装 ID）/keyless binding/三槽 `custom:glm-4.5-flash`；`/api/models` 名称 `免费体验（GLM-4.5-Flash）`；模型选择器实际渲染该名称；真实练习回合经打包版 + 发布者代理调用 `problem` 工具成功（3 条消息、题目成功 posed）；扫描构建未发现上游 Key。另测既有 BYOK 保留（预置 `auth.json` 的 `DEEPSEEK_API_KEY` 假 Key，2/2）：无 custom/免费模型、`/api/free-llm` `{available:true, enabled:false}`、不生成 `settings.json`、`auth.json` 不变、页面不显示免费提示。
+- **未验证**：全量测试；实际运行 NSIS 安装/卸载与从 v0.10.0 安装包升级（E2E 使用与安装包/便携版同构建的 `win-unpacked`）；真实滥用压测、不同网络 IP 转发差异、智谱长期政策、Supabase Edge 冷启动/墙钟上限；BYOK 使用假 Key（未调用真实 DeepSeek）。
+- **Android 1.3.0**：620 tests / 0 failures / 2 skipped；已签名 release 全新安装、真实 GLM-4.5 学习会话、切换自带 Key、v1.2.0→v1.3.0 覆盖升级保留 BYOK；详见 Android 仓库 README 与 `docs/FREE_TIER.md`。
+
 品牌资产：图标恢复为上游原版 LearnHarness 螺旋（`build/icon-flat.svg`），并叠加琥珀色「非官方」角标（`build/icon-badge.svg` / `.png`）；README 顶部 banner 来自上游仓库（`docs/assets/lh_banner_light.png` / `lh_banner_dark.png`，未改动）。图标集可复现：
 
 ```bash
