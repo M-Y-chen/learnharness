@@ -4,7 +4,8 @@
 
 - 契约与同步算法：[`docs/account-sync-architecture.md`](../docs/account-sync-architecture.md)（客户端实现以它为准）
 - 建项目步骤：[`docs/account-sync-setup.md`](../docs/account-sync-setup.md)
-- 架构：仅使用 Supabase 托管 Auth + Postgres + PostgREST；客户端只用 **Project URL + publishable/anon key**，直连 `/auth/v1` 与 `/rest/v1`；无自建后端、无 Edge Function、无 Storage/Realtime 依赖。
+- 理阶 Pro（发布者托管模型，独立于账号同步）：[`docs/pro-tier.md`](../docs/pro-tier.md)（`pro_*` 表/RPC、`pro-account`/`pro-llm` Edge Functions、额度、部署、实测与限制；兑换码内测，支付未接入）
+- 架构（账号同步本身）：仅使用 Supabase 托管 Auth + Postgres + PostgREST；客户端只用 **Project URL + publishable/anon key**，直连 `/auth/v1` 与 `/rest/v1`；无自建后端、无 Edge Function、无 Storage/Realtime 依赖。（理阶 Pro 的 Edge Functions 独立于账号同步，见下。）
 - 客户端**绝不**需要、本仓库**绝不**包含 `service_role`/`sb_secret_...` 密钥、数据库密码、真实 token 或真实 API Key。schema 里只使用 `anon` / `authenticated` 两个公开角色。
 
 ## 文件
@@ -15,6 +16,13 @@
 | `tests/verify-schema.mjs` | 本地 PGlite（真实 PostgreSQL WASM）契约/RLS 自动化测试，不需要 Supabase 项目或密钥。 |
 | `tests/e2e-real.mjs` | 真实 Supabase 项目 E2E：只读 env `SUPABASE_URL` + `SUPABASE_ANON_KEY`/`SUPABASE_PUBLISHABLE_KEY`，自动注册两个一次性测试账号跑真实 Auth/PostgREST/RLS/RPC。不打印 token/key。 |
 | `tests/package.json` / `package-lock.json` | 测试依赖 `@electric-sql/pglite@0.6.4`（仅 devDependency；测试用 `node_modules/` 已被仓库 `.gitignore` 忽略）。 |
+| `pro-proxy.sql` | 理阶 Pro 后端 SQL：`pro_plans`/`pro_entitlements`/`pro_usage`/`pro_global_usage`/`pro_redemption_codes`/`pro_access_tokens`、RLS 与授权（仅 `service_role`）、6 个 RPC、初始 `pro_monthly` 行。幂等，可重复执行；不触碰同步/免费体验对象。 |
+| `functions/pro-account/index.ts`、`functions/pro-llm/index.ts` | 理阶 Pro Edge Functions：账号/兑换/签发令牌与模型代理（`--no-verify-jwt`，函数内校验 Supabase JWT / `ljpro_` 令牌）。契约与实测见 `docs/pro-tier.md`。 |
+| `functions/free-llm/index.ts` | 免费体验模型代理（独立于 Pro，`--no-verify-jwt`；行为与限额见 `docs/free-tier.md`）。 |
+
+## 理阶 Pro 后端（独立于账号同步）
+
+`pro-proxy.sql` 与 `functions/pro-account`、`functions/pro-llm` 实现发布者托管的「理阶 Pro」模型服务（上游 `deepseek-v4-pro`，账号 + 30 天周期额度，当前仅兑换码内测；支付未接入）。它与本目录的账号同步 schema 互不依赖：使用独立 `pro_*` 表/RPC（仅 `service_role` 可访问）、独立 Secret `PRO_LLM_API_KEY` 与可选 `PRO_*` 环境变量；**不修改** `free-llm`、`FREE_LLM_*`、`free_llm_usage` 或任何同步表/策略。完整架构、HTTP API 与错误码、额度/价格假设、部署步骤、真实 `deepseek-v4-pro` 实测数字、已知限制与支付接入建议见 [`docs/pro-tier.md`](../docs/pro-tier.md)。
 
 ## 一键执行（Supabase 控制台）
 
