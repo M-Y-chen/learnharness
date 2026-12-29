@@ -235,7 +235,7 @@ describe("desktop window chrome", () => {
 		runInNewContext(readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8"), context);
 		assert.equal(bridge.platform, "win32");
 		assert.deepEqual(Object.keys(bridge).sort(), [
-			"accountStorage", "chatgpt", "checkForUpdates", "chooseAttachmentFolder", "dismissStartupMessage", "expandWindow", "getPathForFile", "getUpdateState", "getZoom", "installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openPluginsFolder", "platform", "setAppearance", "subscriptions", "takeStartupMessage", "uiPreferences",
+			"accountStorage", "chatgpt", "checkForUpdates", "chooseAttachmentFolder", "dismissStartupMessage", "expandWindow", "getPathForFile", "getUpdateState", "getZoom", "installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openPluginsFolder", "platform", "review", "setAppearance", "subscriptions", "takeStartupMessage", "uiPreferences",
 		]);
 		const appearance = { mode: "light", background: "#eeeeee" };
 		(bridge.setAppearance as (a: unknown) => void)(appearance);
@@ -432,7 +432,7 @@ describe("desktop packaging policy", () => {
 		// install to %LOCALAPPDATA%\Programs\qingxue instead of over the
 		// official LearnHarness directory (…\Programs\learnharness).
 		assert.equal(pkg.name, "qingxue", "retained package name → separate per-user install directory from official LearnHarness");
-		assert.equal(pkg.version, "0.9.3", "the unofficial release tag v0.9.3-unofficial.1 keeps version 0.9.3");
+		assert.equal(pkg.version, "0.10.0", "the unofficial release tag v0.10.0-unofficial.1 keeps version 0.10.0");
 	});
 
 	it("shows the restored display name while keeping the retained Qingxue technical identity", () => {

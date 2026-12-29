@@ -32,7 +32,7 @@
 
 更早的中文版仍可在 [Release v0.9.3-zh.1](https://github.com/M-Y-chen/learnharness/releases/tag/v0.9.3-zh.1) 找到：安装包 `LearnHarness-0.9.3-zh-CN-x64-setup.exe`、便携版 `LearnHarness-0.9.3-zh-CN-win-x64-portable.zip`。它们属于旧命名（旧显示名 LearnHarness 中文版），**与本二创版的数据不互通**。此前以 Qingxue/轻学 命名的测试发布已撤下。
 
-恢复品牌后的 Windows 发布为 `v0.9.3-unofficial.1`，具体 SHA-256 与验证记录以对应 Release 说明为准；构建步骤见 [desktop-release.md](desktop-release.md)。首次启动即为简体中文，在全新数据目录下“设置 → 服务商 → 语音输入”默认显示 `SenseVoice（本地）`，不依赖 Deepgram 等付费 API。
+当前 Windows 发布为 `v0.10.0-unofficial.1`（新增出题设置与 FSRS-6 复习提醒；上一发布 `v0.9.3-unofficial.1` 仍保留在 Releases），具体 SHA-256 与验证记录以对应 Release 说明为准；构建步骤见 [desktop-release.md](desktop-release.md)。首次启动即为简体中文，在全新数据目录下“设置 → 服务商 → 语音输入”默认显示 `SenseVoice（本地）`，不依赖 Deepgram 等付费 API。
 
 ## 默认语言与切换
 

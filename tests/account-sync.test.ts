@@ -13,7 +13,8 @@ import { AccountError } from "../lib/account/errors.ts";
 import { isSyncedGraphPath } from "../lib/account/graph-filter.ts";
 import { mergeAppliedSettings, sanitizeSettingsForSync } from "../lib/account/settings-sync.ts";
 import { buildDesktopCanonical } from "../lib/account/canonical.ts";
-import { emptySyncMeta, SYNC_COLLECTION, type ApplyResult, type ChatApplyWrite, type GraphApplyWrite, type LocalChatSummary, type LocalGraphSummary, type LocalSecretsSnapshot, type LocalSettingsSnapshot, type PushRecord, type SettingsApplyWrite, type SyncMeta, type SyncRecordRow } from "../lib/account/types.ts";
+import { normalizeReviewSettings } from "../src/core/review.ts";
+import { emptySyncMeta, SYNC_COLLECTION, type ApplyResult, type ChatApplyWrite, type GraphApplyWrite, type LocalChatSummary, type LocalGraphSummary, type LocalReviewItemSummary, type LocalReviewSettingsSnapshot, type LocalSecretsSnapshot, type LocalSettingsSnapshot, type PushRecord, type ReviewItemApplyWrite, type ReviewSettingsApplyWrite, type SettingsApplyWrite, type SyncMeta, type SyncRecordRow } from "../lib/account/types.ts";
 
 const BASE = Date.parse("2026-12-27T12:00:00.000Z");
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -40,6 +41,10 @@ class MemLocal implements SyncLocalStore {
 	settings: Record<string, unknown> | null = null;
 	settingsUpdatedAt: string | null = null;
 	graph = new Map<string, { content: string; mtime: string }>();
+	reviewItems = new Map<string, Record<string, unknown>>();
+	reviewSettings: Record<string, unknown> | null = null;
+	reviewSettingsSavedAt = 0;
+	reviewSuppressed = new Set<string>();
 	conflictChats = new Set<string>();
 	conflictSettings = false;
 	conflictGraph = new Set<string>();
@@ -111,6 +116,39 @@ class MemLocal implements SyncLocalStore {
 			results.push({ key, applied: true });
 		}
 		return results;
+	}
+	putReviewItem(item: Record<string, unknown>): void { this.reviewItems.set(item.id as string, structuredClone(item)); }
+	putReviewSettings(settings: Record<string, unknown>, savedAt: number): void { this.reviewSettings = structuredClone(settings); this.reviewSettingsSavedAt = savedAt; }
+	async listReviewItems(): Promise<LocalReviewItemSummary[]> {
+		const out: LocalReviewItemSummary[] = [];
+		for (const [id, item] of this.reviewItems) out.push({ id, updatedAt: item.updatedAt as string, hash: await hashPayload(item) });
+		return out.sort((a, b) => a.id.localeCompare(b.id));
+	}
+	async readReviewItem(id: string): Promise<Record<string, unknown> | null> { return this.reviewItems.has(id) ? structuredClone(this.reviewItems.get(id)!) : null; }
+	async applyReviewItems(writes: ReviewItemApplyWrite[]): Promise<ApplyResult[]> {
+		return writes.map(write => {
+			const key = write.id;
+			const current = this.reviewItems.get(key);
+			const currentUpdatedAt = current ? (current.updatedAt as string) : null;
+			if (currentUpdatedAt !== (write.baseUpdatedAt ?? null)) return { key, applied: false, conflict: true };
+			if (write.deleted) { this.reviewItems.delete(key); this.reviewSuppressed.add(key); return { key, applied: true }; }
+			if (!write.payload || typeof write.payload !== "object") return { key, applied: false, conflict: true };
+			const payload = structuredClone(write.payload as Record<string, unknown>);
+			if (payload.id !== key) return { key, applied: false, conflict: true };
+			this.reviewItems.set(key, payload);
+			return { key, applied: true };
+		});
+	}
+	async readReviewSettings(): Promise<LocalReviewSettingsSnapshot> {
+		if (!this.reviewSettings || this.reviewSettingsSavedAt <= 0) return { exists: false, payload: null, hash: null, updatedAt: null };
+		const payload = normalizeReviewSettings(this.reviewSettings) as unknown as Record<string, unknown>;
+		return { exists: true, payload, hash: await hashPayload(payload), updatedAt: iso(this.reviewSettingsSavedAt) };
+	}
+	async applyReviewSettings(write: ReviewSettingsApplyWrite): Promise<ApplyResult> {
+		if (this.reviewSettingsSavedAt !== (write.baseSavedAt ?? 0)) return { key: "settings", applied: false, conflict: true };
+		this.reviewSettings = normalizeReviewSettings(write.payload) as unknown as Record<string, unknown>;
+		this.reviewSettingsSavedAt = Date.parse(write.clientUpdatedAt);
+		return { key: "settings", applied: true };
 	}
 }
 

@@ -13,6 +13,7 @@
 - [LearnHarness 非官方二创版说明（中文优先、本地化与桌面版）](localization.md) — 品牌与共存、Windows 安装包、默认语言、汉化范围、i18n 结构与维护检查（中文）。
 - [账号云同步：创建你自己的 Supabase 项目](account-sync-setup.md) — 可选账号/云同步的配置步骤（中文）。
 - [桌面账号与云同步实现说明](account-sync-desktop.md) — 同步范围、E2E API Key Vault、安全边界与测试（中文）。
+- [出题设置与 FSRS-6 复习提醒](review-and-quiz.md) — 桌面/Web 的题量与难度设置、FSRS-6 复习队列与自评、日历与提醒、`.ics` 导出、同步集合、验证结果与限制（中文）。
 - [DeepSeek 云端语音识别](deepseek-asr.md) — 可选的云端 ASR 引擎（英文，二创版新增）。
 
 ## Development and maintenance

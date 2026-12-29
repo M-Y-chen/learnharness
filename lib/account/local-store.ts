@@ -28,10 +28,13 @@ import { MAX_READABLE_CHAT_VERSION } from "../../src/core/contracts/chat.ts";
 import { sanitizeUserSettings } from "../../src/core/settings.ts";
 import { writeFileAtomicSync } from "../../src/store/atomic-write.ts";
 import { AccountError } from "./errors.ts";
-import { stableStringify } from "./hash.ts";
+import { hashPayload, stableStringify } from "./hash.ts";
+import { epochMs } from "./merge.ts";
 import { isScannableGraphFileName, isSyncedGraphPath, isTextualGraphContent, GRAPH_MAX_FILE_BYTES } from "./graph-filter.ts";
 import { mergeAppliedSettings, sanitizeSettingsForSync } from "./settings-sync.ts";
 import { extractVaultKeys, isVaultKeyName } from "./vault-crypto.ts";
+import { isReviewItemId, normalizeReviewSettings, validateReviewItemPayload, type ReviewItem, type ReviewStateData } from "../../src/core/review.ts";
+import { readReviewStateStrict, ReviewStateUnreadableError, writeReviewState } from "../../src/store/review.ts";
 import type {
 	ApplyResult,
 	ChatApplyWrite,
@@ -39,8 +42,12 @@ import type {
 	LocalChatSummary,
 	LocalDataSummary,
 	LocalGraphSummary,
+	LocalReviewItemSummary,
+	LocalReviewSettingsSnapshot,
 	LocalSecretsSnapshot,
 	LocalSettingsSnapshot,
+	ReviewItemApplyWrite,
+	ReviewSettingsApplyWrite,
 	SettingsApplyWrite,
 	SyncMeta,
 } from "./types.ts";
@@ -52,11 +59,17 @@ export interface LocalPaths {
 	settingsFile: string;
 	authFile: string;
 	syncStateFile: string;
+	/** data/review/state.json — the account-bound review queue file. */
+	reviewStateFile: string;
 }
 
 export function localPaths(input: { dataDir: string; chatsDir: string; graphDir: string; settingsFile: string; authFile: string }): LocalPaths {
 	// Dynamic runtime locations must not widen Turbopack's file tracing (#1206).
-	return { ...input, syncStateFile: path.join(/* turbopackIgnore: true */ input.dataDir, ".account-sync.json") };
+	return {
+		...input,
+		syncStateFile: path.join(/* turbopackIgnore: true */ input.dataDir, ".account-sync.json"),
+		reviewStateFile: path.join(/* turbopackIgnore: true */ input.dataDir, "review", "state.json"),
+	};
 }
 
 function sha256(text: string): string {
@@ -432,6 +445,139 @@ export function applyLocalSecrets(paths: LocalPaths, keys: Record<string, string
 	}
 }
 
+// ── Review queue (data/review/state.json, shared.review_*) ─────────────────
+//
+// The review file is account-bound local data: its items and settings feed
+// the shared.review_item / shared.review_settings collections. A corrupt file
+// is reported as local_io (never treated as "all items removed", which would
+// tombstone the cloud copy). Each apply re-reads the file synchronously and
+// checks the optimistic base, so a local review write racing a sync is never
+// clobbered.
+
+function readReviewStateForSync(paths: LocalPaths): ReviewStateData {
+	try {
+		return readReviewStateStrict({ stateFile: paths.reviewStateFile });
+	} catch (error) {
+		if (error instanceof ReviewStateUnreadableError) throw new AccountError("local_io", "review state is unreadable");
+		throw error;
+	}
+}
+
+function writeReviewStateForSync(paths: LocalPaths, state: ReviewStateData): void {
+	try {
+		writeReviewState(state, { stateFile: paths.reviewStateFile });
+	} catch (error) {
+		throw localIo(error, "failed to write review state");
+	}
+}
+
+export async function listLocalReviewItems(paths: LocalPaths): Promise<LocalReviewItemSummary[]> {
+	const state = readReviewStateForSync(paths);
+	const out: LocalReviewItemSummary[] = [];
+	for (const item of Object.values(state.items)) {
+		out.push({ id: item.id, updatedAt: item.updatedAt, hash: await hashPayload(item) });
+	}
+	return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export function readLocalReviewItem(paths: LocalPaths, id: string): Record<string, unknown> | null {
+	if (!isReviewItemId(id)) return null;
+	const state = readReviewStateForSync(paths);
+	const item = state.items[id];
+	return item ? structuredClone(item) as unknown as Record<string, unknown> : null;
+}
+
+/** Apply remote ReviewItem v1 payloads / tombstones. Live payloads are stored
+ *  AS RECEIVED (no field rewriting) so their canonical hash stays stable;
+ *  tombstones remove the item, record it in suppressedIds, and drop session
+ *  mappings that pointed at it. */
+export function applyLocalReviewItems(paths: LocalPaths, writes: ReviewItemApplyWrite[]): ApplyResult[] {
+	const results: ApplyResult[] = [];
+	for (const write of writes) {
+		const key = String(write?.id ?? "");
+		try {
+			if (!isReviewItemId(write.id)) { results.push({ key, applied: false, conflict: true }); continue; }
+			const state = readReviewStateForSync(paths);
+			const current = state.items[write.id];
+			const currentUpdatedAt = current ? current.updatedAt : null;
+			if (currentUpdatedAt !== (write.baseUpdatedAt ?? null)) { results.push({ key, applied: false, conflict: true }); continue; }
+			if (write.deleted) {
+				const items = { ...state.items };
+				delete items[write.id];
+				const sessions: typeof state.sessions = {};
+				for (const [chatId, mapping] of Object.entries(state.sessions)) if (mapping.itemId !== write.id) sessions[chatId] = mapping;
+				const suppressedIds = state.suppressedIds.includes(write.id) ? state.suppressedIds : [...state.suppressedIds, write.id];
+				writeReviewStateForSync(paths, { ...state, items, sessions, suppressedIds });
+				results.push({ key, applied: true });
+				continue;
+			}
+			if (!validateReviewItemPayload(write.payload) || write.payload.id !== write.id) { results.push({ key, applied: false, conflict: true }); continue; }
+			const items = { ...state.items, [write.id]: structuredClone(write.payload) as ReviewItem };
+			const suppressedIds = state.suppressedIds.filter(id => id !== write.id);
+			writeReviewStateForSync(paths, { ...state, items, suppressedIds });
+			results.push({ key, applied: true });
+		} catch (error) {
+			if (error instanceof AccountError) throw error;
+			throw localIo(error, "failed to apply review item write");
+		}
+	}
+	return results;
+}
+
+/** Local review settings as the engine sees them: never-saved settings
+ *  (settingsSavedAt === 0) are pull-only and reported as absent. */
+export async function readLocalReviewSettings(paths: LocalPaths): Promise<LocalReviewSettingsSnapshot> {
+	const state = readReviewStateForSync(paths);
+	if (state.settingsSavedAt <= 0) return { exists: false, payload: null, hash: null, updatedAt: null };
+	const payload = normalizeReviewSettings(state.settings) as unknown as Record<string, unknown>;
+	return {
+		exists: true,
+		payload,
+		hash: await hashPayload(payload),
+		updatedAt: new Date(state.settingsSavedAt).toISOString(),
+	};
+}
+
+/** Apply remote review settings (LWW decided by the engine). Guarded by the
+ *  local settingsSavedAt; remote adoption sets settingsSavedAt to the remote
+ *  client_updated_at and resets reconcileInitialized when autoEnroll turns on. */
+export function applyLocalReviewSettings(paths: LocalPaths, write: ReviewSettingsApplyWrite): ApplyResult {
+	const key = "settings";
+	try {
+		if (!isObject(write?.payload)) return { key, applied: false, conflict: true };
+		const remoteMs = epochMs(write.clientUpdatedAt);
+		if (remoteMs === null) return { key, applied: false, conflict: true };
+		const state = readReviewStateForSync(paths);
+		if (state.settingsSavedAt !== (write.baseSavedAt ?? 0)) return { key, applied: false, conflict: true };
+		const previousAuto = state.settings.review.autoEnroll;
+		const settings = normalizeReviewSettings(write.payload);
+		writeReviewStateForSync(paths, {
+			...state,
+			settings,
+			settingsSavedAt: remoteMs,
+			reconcileInitialized: previousAuto === false && settings.review.autoEnroll === true ? false : state.reconcileInitialized,
+		});
+		return { key, applied: true };
+	} catch (error) {
+		if (error instanceof AccountError) throw error;
+		throw localIo(error, "failed to apply review settings");
+	}
+}
+
+/** Corrupt-recovery marker: the engine clears old review-item snapshots once. */
+export function reviewResetPending(paths: LocalPaths): boolean {
+	try { return readReviewStateStrict({ stateFile: paths.reviewStateFile }).syncReset === true; } catch { return false; }
+}
+
+export function ackReviewReset(paths: LocalPaths): void {
+	try {
+		const state = readReviewStateStrict({ stateFile: paths.reviewStateFile });
+		if (!state.syncReset) return;
+		const { syncReset: _reset, ...rest } = state;
+		writeReviewStateForSync(paths, rest);
+	} catch { /* the next pass retries the reset marker */ }
+}
+
 // ── Sync metadata + account binding ────────────────────────────────────────
 
 function validateMeta(raw: unknown): SyncMeta {
@@ -511,14 +657,25 @@ export function localDataSummary(paths: LocalPaths): LocalDataSummary {
 	try { hasSettings = readLocalSettings(paths).exists; } catch { hasSettings = false; }
 	let hasSecrets = false;
 	try { hasSecrets = Object.keys(readLocalSecrets(paths).keys).length > 0; } catch { hasSecrets = false; }
+	let reviewItems = 0;
+	let hasReviewSettings = false;
+	let reviewUnreadable = false;
+	try {
+		const review = readReviewStateForSync(paths);
+		reviewItems = Object.keys(review.items).length;
+		hasReviewSettings = review.settingsSavedAt > 0;
+	} catch { reviewUnreadable = true; }
 	return {
 		chats: listLocalChats(paths).length,
 		graphFiles: listLocalGraph(paths).length,
 		hasSettings,
 		hasSecrets,
+		reviewItems,
+		hasReviewSettings,
 		...(meta?.userId ? { boundUserId: meta.userId } : {}),
 		...(meta?.email ? { boundEmail: meta.email } : {}),
 		...(metaError ? { metadataUnreadable: true } : {}),
+		...(reviewUnreadable ? { reviewUnreadable: true } : {}),
 	} as LocalDataSummary;
 }
 
@@ -543,7 +700,8 @@ export function clearLocalAccountData(paths: LocalPaths): { cleared: string[] } 
 	};
 	removeTree(paths.chatsDir, "chats");
 	removeTree(paths.graphDir, "graph");
-	for (const dir of ["jobs", "prompts", "themes", "debug"]) removeTree(path.join(/* turbopackIgnore: true */ dataRoot, dir), dir);
+	// `review` is account-bound (shared.review_*); remove it with the account.
+	for (const dir of ["jobs", "prompts", "themes", "debug", "review"]) removeTree(path.join(/* turbopackIgnore: true */ dataRoot, dir), dir);
 	removeFile(paths.settingsFile, "settings");
 	removeFile(paths.syncStateFile, "sync metadata");
 	removeFile(paths.authFile, "API keys");

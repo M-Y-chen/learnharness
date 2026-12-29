@@ -24,7 +24,7 @@ import type { CanonicalConversation, CloudConversationEntry } from "../lib/accou
 
 const CJK = /[\u3400-\u9fff]/;
 const USER = { id: "user-1", email: "learner@example.com", displayName: "Lin" };
-const LOCAL = { chats: 3, graphFiles: 2, hasSettings: true, hasSecrets: true, boundUserId: USER.id, boundEmail: USER.email };
+const LOCAL = { chats: 3, graphFiles: 2, hasSettings: true, hasSecrets: true, reviewItems: 0, hasReviewSettings: false, boundUserId: USER.id, boundEmail: USER.email };
 
 function baseState(partial: Partial<AccountState> = {}): AccountState {
 	return {
@@ -115,7 +115,7 @@ describe("AccountSection — unsigned states", () => {
 	});
 
 	it("renders the sign-in form with clear errors and notices; English mode is Chinese-free", () => {
-		const state = baseState({ user: null, boundUserId: null, local: { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false }, vault: null, authError: "invalid_credentials" });
+	const state = baseState({ user: null, boundUserId: null, local: { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false, reviewItems: 0, hasReviewSettings: false }, vault: null, authError: "invalid_credentials" });
 		const en = renderState(state);
 		assert.ok(en.includes('data-testid="account-signed-out"'));
 		assert.match(en, /Sign in to sync sessions/);
@@ -138,7 +138,7 @@ describe("AccountSection — unsigned states", () => {
 	});
 
 	it("shows confirmation-required and session-expired notices", () => {
-		const base = baseState({ user: null, boundUserId: null, local: { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false }, vault: null });
+	const base = baseState({ user: null, boundUserId: null, local: { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false, reviewItems: 0, hasReviewSettings: false }, vault: null });
 		const confirm = renderState({ ...base, authNotice: "confirmation_required" });
 		assert.ok(confirm.includes('data-testid="account-confirmation-notice"'));
 		assert.match(confirm, /Check your email to confirm your account/);
@@ -190,7 +190,7 @@ describe("AccountSection — first login merge / account switch confirmation", (
 
 describe("AccountSection — signed in", () => {
 	it("shows profile, sync status, vault status, cloud entry, privacy notes and sign out", () => {
-		const state = signedIn({ sync: { ...initialSyncState(), status: "success", lastSyncedAt: "2026-12-27T10:05:00.000Z", lastResult: { chatsPulled: 2, chatsPushed: 1, graphPulled: 1, graphPushed: 0, conversationsPushed: 2, conflicts: 0 } } });
+		const state = signedIn({ sync: { ...initialSyncState(), status: "success", lastSyncedAt: "2026-12-27T10:05:00.000Z", lastResult: { chatsPulled: 2, chatsPushed: 1, graphPulled: 1, graphPushed: 0, conversationsPushed: 2, reviewItemsPushed: 0, reviewItemsPulled: 0, reviewSettingsPulled: false, conflicts: 0 } } });
 		const en = renderState(state);
 		assert.ok(en.includes('data-testid="account-profile"'));
 		assert.match(en, /Lin/);
@@ -275,11 +275,11 @@ describe("AccountSection — signed in", () => {
 		assert.match(pending, /Another sync is queued/);
 		assert.match(pending, /data-testid="account-sync-status" data-status="syncing"/);
 
-		const conflicted = renderState(signedIn({ sync: { ...initialSyncState(), status: "success", lastResult: { chatsPulled: 0, chatsPushed: 0, graphPulled: 0, graphPushed: 0, conversationsPushed: 0, conflicts: 2 } } }));
+		const conflicted = renderState(signedIn({ sync: { ...initialSyncState(), status: "success", lastResult: { chatsPulled: 0, chatsPushed: 0, graphPulled: 0, graphPushed: 0, conversationsPushed: 0, reviewItemsPushed: 0, reviewItemsPulled: 0, reviewSettingsPulled: false, conflicts: 2 } } }));
 		assert.ok(conflicted.includes('data-testid="account-sync-conflicts"'));
 		assert.match(conflicted, /Some records could not be applied in this pass/);
 		assertNoChinese(conflicted, "conflicts en");
-		const conflictedZh = renderState(signedIn({ sync: { ...initialSyncState(), status: "success", lastResult: { chatsPulled: 0, chatsPushed: 0, graphPulled: 0, graphPushed: 0, conversationsPushed: 0, conflicts: 1 } } }), "zh-CN");
+		const conflictedZh = renderState(signedIn({ sync: { ...initialSyncState(), status: "success", lastResult: { chatsPulled: 0, chatsPushed: 0, graphPulled: 0, graphPushed: 0, conversationsPushed: 0, reviewItemsPushed: 0, reviewItemsPulled: 0, reviewSettingsPulled: false, conflicts: 1 } } }), "zh-CN");
 		assert.match(conflictedZh, /本次同步有部分记录未能应用/);
 	});
 
@@ -481,7 +481,7 @@ describe("client interaction (linkedom)", () => {
 	it("switches to the register form, validates the empty form and clears the error on tab switch", async () => {
 		let signUpCalls = 0;
 		let signInCalls = 0;
-		const state = baseState({ user: null, boundUserId: null, local: { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false }, vault: null });
+	const state = baseState({ user: null, boundUserId: null, local: { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false, reviewItems: 0, hasReviewSettings: false }, vault: null });
 		const ui = mount(state, {
 			signIn: async () => { signInCalls++; },
 			signUp: async () => { signUpCalls++; },

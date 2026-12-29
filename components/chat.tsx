@@ -57,6 +57,7 @@ import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible, isShownOnPage } from "./plugin-input-focus";
 import { JobsContext, SavedDispatchReturnsContext, savedDispatchReturns } from "@/components/jobs-context";
 import { StatsBar } from "@/components/stats-bar";
+import { ReviewChatBar } from "@/components/review/review-chat-bar";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import {
 	isProviderKeyRefusal,
@@ -2400,6 +2401,11 @@ export function Chat({
 					<SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
+
+				{/* Review session bar (SPEC §5.3): renders only when this chat has a
+				    live review mapping; hidden for every other practice/teach chat,
+				    so the existing practice flow is untouched. */}
+				<ReviewChatBar chatId={chatId} messages={nativeMessages} />
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
 				<div ref={sessionFindScopeRef} data-page-main-body="" className="lh-chat-session-layout relative flex min-h-0 flex-1">

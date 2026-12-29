@@ -9,6 +9,7 @@ import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
+import { SessionStudyOverrides, buildStudyOverrides, type StudyKind, type StudyOverrideDraft } from "@/components/review/study-overrides";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
@@ -224,6 +225,10 @@ export function Home({
 	const practiceShaped = shape === "practice";
 	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
+	// This session's quiz overrides (SPEC §1.1): native teach/practice only;
+	// plugin kinds never send studyOverrides (buildStudyOverrides filters).
+	const studyKind: StudyKind | null = mode === "teach" ? "teach" : mode === "practice" ? "practice" : null;
+	const [studyDraft, setStudyDraft] = useState<StudyOverrideDraft>({});
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
 
@@ -279,10 +284,12 @@ export function Home({
 			// chains among them); the prompt stays the learner's own words.
 			// Picks are graph-only (stage C, C2): a plugin record's
 			// sessions start from the learner's words alone.
+			const studyOverrides = buildStudyOverrides(studyKind, practiceProps.length > 0, studyDraft);
 			const target = await starterRef.current.start({
 				title: draft,
 				...(mode !== "teach" ? { kind: mode } : {}),
 				...(onGraph && practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
+				...(studyOverrides ? { studyOverrides } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
 			start.signal.throwIfAborted();
 			router.push(target);
@@ -367,6 +374,15 @@ export function Home({
 								onClear={() => setPracticeProps([])}
 							/>
 						)}
+						study={studyKind ? (
+							<SessionStudyOverrides
+								kind={studyKind}
+								hasPicks={practiceProps.length > 0}
+								value={studyDraft}
+								onChange={setStudyDraft}
+								disabled={busy}
+							/>
+						) : undefined}
 						setup={zeroKeys ? (
 							<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
 						) : (

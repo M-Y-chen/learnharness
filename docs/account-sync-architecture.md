@@ -1,13 +1,15 @@
 # LearnHarness 非官方二创版 账号云同步 — 架构与契约 v1
 
-> 状态：2026-12-27 定稿（v1）。本文是桌面端（`desktop-account`）、安卓端（`android-lead`）与后端（`supabase/`）的共同契约；实现有偏差时以本文 + `supabase/schema.sql` 为准，发现契约问题请先告知 lead/sync-backend，不要各自扩展。
+> 状态：2026-12-27 定稿（v1）；**2026-12-29 增补复习同步集合**（桌面 0.10.0：`shared.review_item` / `shared.review_settings`，见 §7.9/§7.10；复用既有 `sync_records` / RPC / RLS，**无需 SQL 迁移**）。本文是桌面端（`desktop-account`）、安卓端（`android-lead`）与后端（`supabase/`）的共同契约；实现有偏差时以本文 + `supabase/schema.sql` 为准，发现契约问题请先告知 lead/sync-backend，不要各自扩展。
 >
-> 验证状态：`supabase/schema.sql` 已通过本地 PGlite（真实 PostgreSQL 语义）契约/RLS 测试 **97 项**；真实 Supabase 项目的 E2E 待用户提供 Project URL + publishable/anon key 后由 lead/sync-backend 执行（脚本：`supabase/tests/e2e-real.mjs`）。
+> 验证状态：`supabase/schema.sql` 已通过本地 PGlite（真实 PostgreSQL 语义）契约/RLS 测试 **97 项**；真实 Supabase 项目 E2E 已执行（2026-12-28，后端契约 48 项通过，见 `docs/account-sync-desktop.md` §12.1）；复习集合同步 E2E 于 2026-12-29 完成（同文 §12.2、`docs/review-and-quiz.md` §8）。
 >
 > 相关文件：
 > - `supabase/schema.sql` — 建表/RLS/触发器/RPC/权限（可重复执行）
 > - `supabase/README.md` — 后端说明、测试与运维
 > - `docs/account-sync-setup.md` — 面向非技术用户的 Supabase 建项目步骤
+> - `docs/account-sync-desktop.md` — 桌面实现、安全边界与真实验收
+> - `docs/review-and-quiz.md` — 出题设置与 FSRS-6 复习提醒（含复习同步语义与限制）
 > - `supabase/tests/verify-schema.mjs` / `e2e-real.mjs` — 本地与真实项目验证
 
 ---
@@ -33,7 +35,7 @@
 
 - **没有自建后端、没有 Edge Function、没有 Storage/Realtime 依赖**。客户端直连 Supabase Auth 与 PostgREST。
 - **本地优先、账号可选**：未登录时功能与现在一致；登录后同步。「未登录本地模式」不读写任何同步元数据。
-- 云端可见的明文内容：`desktop.chat`（完整会话）、`desktop.settings`（脱敏后设置）、`desktop.graph`（图谱文本快照）、`android.session`、`android.note`、`android.settings`、`shared.conversation`（两端可读的只读对话）。**只有 `account.secrets`（API Key）是端到端加密密文**，云端只存信封。
+- 云端可见的明文内容：`desktop.chat`（完整会话）、`desktop.settings`（脱敏后设置）、`desktop.graph`（图谱文本快照）、`android.session`、`android.note`、`android.settings`、`shared.conversation`（两端可读的只读对话）、`shared.review_item`（复习条目：知识点标题/内容、FSRS 状态、复习历史）、`shared.review_settings`（出题/复习默认与知识点覆盖）。**只有 `account.secrets`（API Key）是端到端加密密文**，云端只存信封。
 - 账号隔离由服务端 RLS（每行绑定 `auth.uid()`）与客户端本地绑定（元数据 `userId`）共同保证；**任何情况下不得把上一个账号的本机数据上传到新账号**。
 
 ### 1.1 职责边界
@@ -41,8 +43,8 @@
 | 层 | 负责 |
 | --- | --- |
 | Supabase schema/RPC（本仓库 `supabase/`） | 鉴权前提、RLS、LWW 合并、输入校验、tombstone 规范化、触发器建 profile、返回当前行 |
-| 桌面客户端 | Auth 会话与安全存储、desktop.* 载荷构造/脱敏、canonical 生成、拉取/推送/合并、E2E vault、账号 UI、本地账号绑定 |
-| 安卓客户端 | Auth 会话与安全存储、android.* 载荷、canonical 生成/读取、拉取/推送/合并、E2E vault（Keystore 包装缓存）、账号/云会话 UI |
+| 桌面客户端 | Auth 会话与安全存储、desktop.* 载荷构造/脱敏、canonical 生成、复习条目/设置构造、拉取/推送/合并、E2E vault、账号 UI、本地账号绑定 |
+| 安卓客户端 | Auth 会话与安全存储、android.* 载荷、canonical 生成/读取、复习条目/设置、拉取/推送/合并、E2E vault（Keystore 包装缓存）、账号/云会话/复习 UI |
 | lead | 创建真实 Supabase 项目、提供 URL + publishable/anon key（**不要**任何服务端密钥）、真实 E2E、发布构建内嵌配置 |
 
 ---
@@ -298,14 +300,17 @@ Content-Type: application/json
 | `android.note` | `note.id` | 完整 `NotePoint` JSON（含 `updatedAt`） | `note.updatedAt`（epoch ms → ISO UTC） | `deleted=true` tombstone |
 | `android.settings` | `settings` | `{"provider","base_url","model","asr":{"engine":"deepseek_cloud"}}` 等非密钥字段 | 本地保存时间（ISO） | **不产生 tombstone**；未保存过不写 |
 | `shared.conversation` | canonical `id`（`desktop:<chatId>` / `android:<sessionId>`） | canonical v1 对象（见 7.7） | 会话 `updatedAt`（ISO） | 对应会话/要点删除 → tombstone |
+| `shared.review_item` | `desktop:graph:<nodeId>` 或 `android:note:<noteId>` | 完整 ReviewItem v1（见 7.9） | `item.updatedAt`（ISO UTC） | `deleted=true` tombstone；本机 `suppressedIds` 阻止自动重建 |
+| `shared.review_settings` | `settings` | ReviewSettings v1（`quiz`/`review`/`overrides`，见 7.10） | 本机显式保存时间 `settingsSavedAt`（epoch ms → ISO UTC） | **不产生 tombstone**；远端 tombstone 忽略 |
 | `account.secrets` | `api_keys` | 加密信封对象（见 §9） | 上次写入时间（ISO） | **不产生 tombstone**；重设口令=覆盖；忽略远端 tombstone |
 
 通用规则：
 - 所有 `client_updated_at` 上传前转 ISO-8601 UTC（`Z`）；安卓本地保留 epoch 毫秒 Long，上传/比较前 `Instant.ofEpochMilli(ms).toString()`，拉取后解析回毫秒。没有可靠时间时用合理迁移时间（如会话 `updatedAt` 缺失则 `createdAt`，再缺用迁移当时时间）；**不要统一用 1970**（会导致永远无法覆盖）。
 - `deleted=true` 时 `payload` 传 `null`（或省略），服务端强制存 `NULL`。
 - 删除 = tombstone，不调用物理删除。
-- `collection` 集合名当前只有上表；服务端对 `collection` 只做长度/空白校验、不限制取值（客户端忽略不认识的集合，保证向前兼容）。**不要**把不同集合的语义混用（例如把 settings 放进 desktop.chat）。
+- `collection` 集合名当前为上表（含 2026-12-29 增补的复习集合）；服务端对 `collection` 只做长度/空白校验、不限制取值（客户端忽略不认识的集合，保证向前兼容）。**不要**把不同集合的语义混用（例如把 settings 放进 desktop.chat）。
 - 所有集合均为**整条记录 LWW**（非字段级合并）；唯一例外是 `account.secrets` 在写入前由客户端先解密密文做键级合并（仍整包 LWW，见 §9）。
+- 复习集合（2026-12-29 增补）的详细语义见 §7.9/§7.10；服务端无需任何变更，也无需重新执行 `schema.sql`。`shared.review_item` 为可删除集合；`shared.review_settings` 与 settings 同类，不产生 tombstone。
 
 ### 7.1 `desktop.chat`
 
@@ -426,6 +431,68 @@ Content-Type: application/json
 - `record_id` = `api_keys`；payload = 信封对象本身 `{v, alg, kdf, iterations, salt, iv, ciphertext}`；`client_updated_at` = 上次写入时间；**客户端不产生 tombstone**；未解锁/未设置口令不写；未知版本不覆盖。详见 §9。
 - 远端若出现 `account.secrets` tombstone（异常/旧数据；正常客户端不产生）：客户端将其视为「云端无 vault」——**不报冲突、不删除本机 Key**；已解锁且已配置的设备可按本机 Key 用缓存 `(salt, iterations)` 重建云端 vault（桌面实现如此；不视为违反「忽略 tombstone」，因为没有删除任何本机数据）。未解锁/未配置的设备仅保持锁定/未设置，不写入。
 
+### 7.9 `shared.review_item` — 复习条目（2026-12-29 增补）
+
+- **用途**：桌面与 Android 共享的 FSRS-6 复习队列，每条对应一个知识点；调度、日历、提醒与自评的产品语义见 `docs/review-and-quiz.md`。本条只定义同步契约。
+- **record_id / id**：`desktop:graph:<nodeId>`（`origin="desktop"`）或 `android:note:<noteId>`（`origin="android"`）；`payload.id` 必须等于 `record_id`，且 `origin`/`sourceId` 与 id 前缀一致。不合法、缺字段或 `schemaVersion !== 1` 的远端记录**不应用、不覆盖本地、不产生 tombstone**（保守忽略）。
+- **payload（完整 ReviewItem v1，按收到原样保存以保持跨端 hash 一致；以下为形状示意）**：
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "id": "desktop:graph:<nodeId>",            // 或 android:note:<noteId>
+  "origin": "desktop",                       // "desktop" | "android"
+  "sourceId": "<nodeId>",                    // 与 id 的固定前缀一致
+  "sourceSessionId": "<chatId>",             // 或 null
+  "sourceTitle": "<会话标题>",                // 或 null
+  "title": "<知识点标题>",
+  "content": "<知识点内容/陈述>",
+  "createdAt": "ISO-8601 UTC",
+  "updatedAt": "ISO-8601 UTC",               // 也是 client_updated_at
+  "fsrs": {
+    "due": 0,                                // 本地日历日 00:00 的 epoch ms
+    "dueDay": "YYYY-MM-DD",                  // 本地日历到期日（日历/提醒依据）
+    "stability": 0, "difficulty": 0,
+    "elapsed_days": 0, "scheduled_days": 0,
+    "reps": 0, "lapses": 0, "learning_steps": 0,
+    "state": 0,                              // 0 新卡 / 1 学习中 / 2 复习 / 3 再学习
+    "last_review": null                      // epoch ms 或 null
+  },
+  "suspended": false,
+  "snoozeUntil": null,                       // ISO 或 null
+  "history": [
+    { "at": "ISO-8601 UTC", "rating": 1, "questionCount": 0, "correctCount": 0,
+      "sessionId": null, "dueBefore": "YYYY-MM-DD", "dueAfter": "YYYY-MM-DD" }
+  ]
+}
+```
+
+- 本端自评追加时 `history` 最多保留 50 条（超出丢弃最旧；远端 payload 按原样保存），`rating` 为 1–4；`history` 随条目一起同步。`snoozeUntil` 随条目同步；今日已发摘要/稍后已通知标记（本机 localStorage）不在此 payload 内。`suppressedIds`、`sessions` 映射、`reconcileInitialized`、`syncReset`、`settingsSavedAt` 也都是本机状态，不上云。
+- **两端可读写 / LWW**：`client_updated_at = item.updatedAt`（ISO UTC）；本地更新严格单调（`max(floor(now), previous + 1)`）。自评/暂停/稍后/移除/覆盖等均改整条记录，整条 LWW、不做字段级合并；服务端按 `>=` 处理，客户端对拉取/推送返回的较新行按 §8 采用。
+- **来源**：桌面本机只自动收录/新增 `desktop:graph:*`（来源为知识图谱命题，图谱多行合并语义与 `getGraph` 派生节点一致）；Android 本机只产生/对账 `android:note:*`。`android:note:*` 同步到桌面后作为只读来源保留（桌面不按图谱对账改写或重建它），可按桌面通用条目操作（暂停/稍后/出题覆盖/移除）修改并随整条 LWW 回传。
+- **删除**：本机移除条目 → 推 `deleted=true, payload=null, client_updated_at=now` tombstone；同时把 id 记入本机 `suppressedIds`、删除该知识点的本机会话映射，自动收录不再重建（手动重新加入会清 suppress，按新卡排期）。采用远端 tombstone 时同样删除本机条目、加入 suppressed、删除会话映射。仅首次见到 tombstone（本机无条目、无快照）时只记录 tombstone 快照并 suppress，**不把 tombstone 推回**。本地较新的 live 可复活较旧远端 tombstone；较旧的本地 live 会被较新 tombstone 覆盖。云端 tombstone 沿用既有语义保留（不物理删除），客户端保留 tombstone 快照。
+- **损坏恢复**：`data/review/state.json` 损坏时先备份再保守恢复；恢复后的空队列带 `syncReset`，同步引擎先忘掉 `shared.review_item` 的旧快照再重新拉取，**不会把云端条目误推 tombstone**；文件存在但不可读时以 `local_io` 阻塞同步（桌面实现见 `docs/account-sync-desktop.md` §6）。
+- **无需迁移**：复用 `sync_records` / `push_sync_records` / RLS；`collection` 不设白名单，不需要重新执行 SQL。同步无实时推送，触发节奏沿用既有 45 秒/聚焦/本地变更/手动。
+
+### 7.10 `shared.review_settings` — 出题/复习设置（2026-12-29 增补）
+
+- `record_id` = `settings`；payload = ReviewSettings v1（设置类记录，形状示意）：
+
+```json
+{
+  "schemaVersion": 1,
+  "quiz": { "difficulty": "adaptive", "probeCount": 3, "checkCount": 1, "perPointCount": 2, "practiceCount": 5 },
+  "review": { "autoEnroll": true, "reminderEnabled": true, "reminderTime": "20:00", "dailyNewLimit": 20 },
+  "overrides": { "desktop:graph:<nodeId>": { "questionCount": 2, "difficulty": "standard" } }
+}
+```
+
+- **共享范围**：出题默认（摸底/每步检查/每知识点/自由练习/难度）、复习默认（自动收录/提醒开关与时间/每日新任务上限）与知识点单独覆盖（`overrides`，键为 `desktop:graph:*` / `android:note:*` 条目 id）。**本次会话覆盖不进入本记录**：桌面冻结在 `ChatRecord.study`（随 `desktop.chat`），Android 冻结在会话 `study`（随 `android.session`）。
+- **上传门槛**：只有本机**显式保存过**（`settingsSavedAt > 0`，即 `client_updated_at` 有效）才推送；新安装/未保存过的默认值不推、不覆盖云端。`settingsSavedAt` 是本机单调时间戳（`max(floor(now), previous + 1)`）；采用远端设置后把它设为远端时间；未保存（0）时只拉取、不推送。`settingsSavedAt` 不在 payload 内。
+- **LWW 与删除**：整条记录 LWW（`overrides` 整体替换，`quiz`/`review` 随记录整体走）；`client_updated_at` = 本地保存时间。**不产生 tombstone**；远端若出现 `shared.review_settings` tombstone：本机有已保存设置时忽略（不删除、不覆盖、不自动回推），本机未保存过时仅记录 tombstone 快照，不创建本地设置。未知字段丢弃，非法值回退默认；`schemaVersion !== 1` 的远端记录忽略。`autoEnroll` 由关到开会重置本机 `reconcileInitialized`，重新按存量入队。
+- **设备本地**：提醒时刻按各端本地时区解释；今日已发/稍后已通知标记（localStorage）、`closeToTray`/`launchAtLogin`（桌面 `<userData>/review-device.json`）不参与同步。
+- **无需迁移**：服务端不感知 payload 字段，复用现有表/RPC/RLS；不需要重新执行 SQL。
+
 ---
 
 ## 8. 客户端同步引擎（参考算法，语义要求）
@@ -443,7 +510,9 @@ Content-Type: application/json
   "lastSyncedAt": "ISO",
   "records": {
     "desktop.chat": { "chat_abc": { "clientUpdatedAt": "ISO", "hash": "sha256…", "deleted": false } },
-    "desktop.settings": { "settings": { "clientUpdatedAt": "ISO", "hash": "…", "deleted": false } }
+    "desktop.settings": { "settings": { "clientUpdatedAt": "ISO", "hash": "…", "deleted": false } },
+    "shared.review_item": { "desktop:graph:n_…": { "clientUpdatedAt": "ISO", "hash": "…", "deleted": false } },
+    "shared.review_settings": { "settings": { "clientUpdatedAt": "ISO", "hash": "…", "deleted": false } }
   },
   "vault": {
     "configured": true,
@@ -474,13 +543,14 @@ Content-Type: application/json
 | 本地记录存在，hash 相同且元数据 `deleted=false` | 否（已同步） |
 | 本地记录存在，元数据 `deleted=true`（曾被删除后又本地重建） | 是（视为本地新建，时间戳取记录时间） |
 | 本地记录不存在，元数据无此键 | 否（新设备空数据：只拉取） |
-| 本地记录不存在，元数据 `deleted=false` | **仅对可删除集合**：是（本地删除 → tombstone，`client_updated_at=now`）；对 `desktop.settings`/`android.settings`/`account.secrets`：**否，且不 tombstone** |
+| 本地记录不存在，元数据 `deleted=false` | **仅对可删除集合**：是（本地删除 → tombstone，`client_updated_at=now`）；对 `desktop.settings`/`android.settings`/`shared.review_settings`/`account.secrets`：**否，且不 tombstone** |
 | 本地记录不存在，元数据 `deleted=true` | 否（已删除） |
 
-- 可删除集合：`desktop.chat`、`desktop.graph`（排除文件除外）、`android.session`、`android.note`、`shared.conversation`。
-- 不可删除/无 tombstone 集合：`desktop.settings`、`android.settings`、`account.secrets`；本机缺失/未解锁/未保存**不等于**删除云端。远端若出现这些集合的 tombstone：记录元数据并忽略（不删除本机设置/密钥，不自动回推）。
+- 可删除集合：`desktop.chat`、`desktop.graph`（排除文件除外）、`android.session`、`android.note`、`shared.conversation`、`shared.review_item`。
+- 不可删除/无 tombstone 集合：`desktop.settings`、`android.settings`、`shared.review_settings`、`account.secrets`；本机缺失/未解锁/未保存**不等于**删除云端。远端若出现这些集合的 tombstone：记录元数据并忽略（不删除本机设置/密钥/复习设置，不自动回推）。
+- 复习集合按上表归类：`shared.review_item` 同 `android.note`（本机缺失 + 非删除快照 → tombstone；本地移除同时记 `suppressedIds`），`shared.review_settings` 同 `desktop.settings`（本地未保存/缺失不推送、不 tombstone）。语义细节见 §7.9/§7.10。
 - **元数据是「上次已同步快照」**（不是待推状态）：本地删除时不要立刻把元数据改成 tombstone，否则会失去「待推」信号；此时保持旧的非删除快照，由「本地缺失 + 快照 `deleted=false`」判定为本地删除。tombstone 推送成功后才把元数据写成 tombstone 快照 `{clientUpdatedAt: <推送成功后的时刻>, hash: "deleted", deleted: true}`；之后**保留**该快照（不要清除），否则空设备会误判为「本地无此记录、云端有」而复活。若删除后未同步就重启，仍能由同一判定重推（tombstone 时间取当时 now，可能晚于实际删除时刻，LWW 下可接受）。
-- `desktop.settings` / `android.settings` / `account.secrets` 的元数据同样只记录成功同步的快照；本地缺失/未解锁时不进入「本地删除」分支（见上表）。
+- `desktop.settings` / `android.settings` / `shared.review_settings` / `account.secrets` 的元数据同样只记录成功同步的快照；本地缺失/未解锁/未保存时不进入「本地删除」分支（见上表）。
 
 ### 8.3 同步周期（推荐：拉取 → 合并 → 推送；串行、去抖）
 
@@ -493,8 +563,8 @@ Content-Type: application/json
    - 本地不存在且无元数据（含新设备空数据），或不可删除集合本地缺失：无 `L`（不视为本地删除）。
    - 采用远端 `R` 的条件：**`R.ts > L.ts`，或（`R.ts == L.ts` 且 `L` 不是 dirty）**；无 `L` 时总是采用 `R`。（本地待推 tombstone 的 `L.ts` 取 now；通常 `R.ts <= now` → 保留本地并推送 tombstone；仅当远端时间戳晚于 now（极端时钟领先）时才采用远端复活，符合 LWW。）
    - 采用 `R` 意味着：
-     - `R.deleted=true` → 删除本机对应记录（对可删除集合；settings/secrets 忽略），元数据置 `{clientUpdatedAt:R.ts, hash:"deleted", deleted:true}`；不写入 payload。
-     - `R.deleted=false` → 校验并写本机（chat/session/note/graph/canonical/settings 各自应用；settings 保留三项设备字段；graph 做路径安全检查；canonical 不改本机会话只为云列表缓存），元数据置 `{clientUpdatedAt:R.ts, hash:hash(R.payload), deleted:false}`。若 payload 解析/版本不兼容：**不修改本机、不更新元数据**，记录该记录错误，下轮重试；不因此删除或覆盖其他记录。
+     - `R.deleted=true` → 删除本机对应记录（对可删除集合；settings/复习设置/secrets 忽略），元数据置 `{clientUpdatedAt:R.ts, hash:"deleted", deleted:true}`；不写入 payload。
+     - `R.deleted=false` → 校验并写本机（chat/session/note/graph/canonical/settings 各自应用；`shared.review_item` 应用为条目 upsert 或删除 + suppress，`shared.review_settings` 作为设置类应用；settings 保留三项设备字段；graph 做路径安全检查；canonical 不改本机会话只为云列表缓存），元数据置 `{clientUpdatedAt:R.ts, hash:hash(R.payload), deleted:false}`。若 payload 解析/版本不兼容：**不修改本机、不更新元数据**，记录该记录错误，下轮重试；不因此删除或覆盖其他记录。
    - 不采用 `R`（本地更新或本地 dirty 且时间相等）→ 保留本地，待推送（同时间戳时推送会以 `>=` 规则胜出）。
 4. **推送本地脏记录**：批量（建议 ≤200，硬上限 500），每条带 `collection, record_id, payload（tombstone 时 null）, deleted, client_updated_at`。**不推送不可删除集合的空状态**。按 §4.3 处理返回行：
    - 返回状态与推送状态一致（同一时刻、同 `deleted`、同 payload hash）→ 元数据 = 返回状态（`clientUpdatedAt` 用返回行的时刻）。
@@ -506,7 +576,7 @@ Content-Type: application/json
 
 ### 8.4 冲突与时间戳
 
-- LWW 整条记录（非字段级）；相等时来者覆盖。客户端本地修改应更新记录的 `updatedAt`（chat/session/note/canonical/settings 保存时间/graph mtime）；tombstone 用检测/推送当时的 `now`（元数据只保存上次同步快照；删除时间不单独持久化）。
+- LWW 整条记录（非字段级）；相等时来者覆盖。客户端本地修改应更新记录的 `updatedAt`（chat/session/note/canonical/settings 保存时间/graph mtime/review item `updatedAt`/review settings 保存时间）；tombstone 用检测/推送当时的 `now`（元数据只保存上次同步快照；删除时间不单独持久化）。
 - 若本地内容变化但记录时间戳未变（异常）：仍视为 dirty，以该时间戳推送；若远端同一时间戳且 clean → 推送以 `>=` 胜出；若远端更新时间戳更大 → 被拒绝并采用远端。引擎不得静默丢弃本地变更，也不得把远端较新数据覆盖成本地旧数据。
 - 时钟偏差：设备时间明显领先会使其写入在 LWW 中占优；建议客户端使用系统真实 UTC 时间（不做人为偏移），并在 UI 不承诺「按编辑先后」的严格因果。若发现极端时钟（如未来数年）可提示用户校正系统时间（服务端只拒绝 `infinity`，不裁剪未来时间）。
 - 首次登录合并本机数据：元数据无 userId（新绑定）且本机有数据 → 默认推荐「合并本机数据到账号」；生成候选并推送；远程已有同键较新数据时按 LWW 采用远端。用户明确拒绝合并 → **不得静默上传**，取消绑定/保持本地模式，或让用户先清理；由桌面/安卓 UI 决定交互，但必须满足「不静默上传」。
@@ -638,7 +708,7 @@ expected envelope:
 | 批量上限 | 500 条接受并返回 500 行；501 条拒绝；拒绝后原子回滚（仍 500 行） | 符合 |
 | 原子性 | 批内一条非法 → 整批无写入 | 符合 |
 
-### 10.2 真实项目 E2E（`supabase/tests/e2e-real.mjs`，待真实 URL/key）
+### 10.2 真实项目 E2E（`supabase/tests/e2e-real.mjs`；2026-12-28 已执行，48 项通过）
 
 仅需环境变量：`SUPABASE_URL` + `SUPABASE_ANON_KEY`（或 `SUPABASE_PUBLISHABLE_KEY`），**不需要也不接受 service_role/数据库密码**。脚本会注册两个随机一次性测试账号（A/B）、通过真实 Auth 拿 token、走真实 PostgREST + RLS + RPC，验证：注册返回 session（确认 Confirm email 已关）、触发器建 profile、A/B profile 隔离、PATCH 自己/不能改他人、anon 拒绝、RPC 鉴权、LWW/相等覆盖/拒绝、tombstone、批内重复、返回排序、A/B 同键隔离、直接写越权/删除被拒、自动清理（tombstone 测试记录）。不打印任何 token/key/密码；结尾打印本次创建的两个测试账号邮箱，便于项目管理员在 Supabase → Authentication → Users 中删除。
 
@@ -676,6 +746,7 @@ select has_table_privilege('authenticated','public.sync_records','SELECT') as ca
 6. A 切换 B（若产品允许同一安装切换）：出现确认，清理/隔离 A 的本地缓存后才能同步 B；B 云端绝不出现 A 数据。
 7. Vault：A 设置同步口令并保存 Key → 第二设备登录后提示解锁，正确口令可读出；错误口令明确报错不破坏数据；另一端新增 Key 后另一端重写 vault 复用 salt、新 IV，第一台仍能用缓存 key 解锁；A 重设口令后旧设备提示输入新口令/锁定，不覆盖；未知版本不覆盖。
 8. 网络断开同步 → 显示失败/离线，本地数据保留；恢复后重试成功；401 过期 → 自动刷新一次成功或要求重登。
+9. 复习同步（2026-12-29 增补）：A 的桌面端打开复习（自动收录图谱知识点）并显式保存出题/复习设置 → 同步；新设备或 Android 登录 A 后拉取条目与设置；在 Android 评分/移除 → 桌面同步后更新；删除后自动收录不复活；云端出现 `shared.review_item` / `shared.review_settings`；确认未重新执行 SQL 也能工作。详细结果见 `docs/review-and-quiz.md` §8 与 `docs/account-sync-desktop.md` §12.2。
 
 ---
 
@@ -723,6 +794,7 @@ select has_table_privilege('authenticated','public.sync_records','SELECT') as ca
 - **RPC**：v1 为 `push_sync_records(jsonb)` 返回 `setof sync_records`。若未来改参数/返回，需新增 RPC 或保持兼容，不能静默改变现有语义；需更新 `supabase/schema.sql`、本文、两端与测试。
 - **SQL 变更**：继续幂等、只增不破坏；对已有数据做迁移时在 `schema.sql` 里用 `if not exists` 保护；同步更新 PGlite 测试与真实 E2E。破坏性变更需 lead 批准并在发布说明标注。
 - **客户端版本**：桌面/安卓可能不同步升级；旧客户端读新数据应忽略未知字段/未知集合；新客户端读旧数据应容忍字段缺失（canonical `notePoints` 可选；envelope 未知版本锁定）。
+- **复习集合（2026-12-29 增补）**：`shared.review_item`（`schemaVersion:1`，记录级 LWW + tombstone）与 `shared.review_settings`（`schemaVersion:1`，设置类、无 tombstone）。服务端未改 schema/RPC；旧客户端忽略不认识的集合；新客户端对未知/高版本记录保守忽略（不覆盖、不删除）。
 
 ---
 
@@ -731,6 +803,7 @@ select has_table_privilege('authenticated','public.sync_records','SELECT') as ca
 ### 13.1 安全模型
 
 - 用户本人持有 Supabase 项目；项目所有者/管理员在控制台可读云端明文数据（会话、设置、图谱、canonical、`profiles`）与密文信封；publishable key 公开，RLS 保证账号间隔离；数据库密码/服务端密钥只有项目所有者掌握，**不进入应用**。
+- 复习数据（`shared.review_item` / `shared.review_settings`）同样以明文同步：包含知识点标题/内容、FSRS 状态、复习历史与出题覆盖，**不含 API Key**；系统通知在本机显示知识点标题/到期摘要，可能出现在系统通知中心，截图/共享时注意隐私。
 - API Key 仅以 AES-256-GCM 密文离开本机；口令/派生 key 不上传；云端无法解密（除非获得口令）。本机/本机应用进程可见明文与口令，属本机信任边界；远程 Web 部署服务端可见，见 §9.3。
 - 传输：全部 HTTPS（Supabase 托管）；不要关闭 TLS 校验；不要使用未加密代理。
 - 日志/崩溃上报：不含密钥、口令、token、明文 Key、聊天/设置正文；调试日志默认不记录 payload。
@@ -760,22 +833,29 @@ select has_table_privilege('authenticated','public.sync_records','SELECT') as ca
 
 ---
 
-## 14. 验证状态与待办（截至 2026-12-27）
+## 14. 验证状态与待办（更新至 2026-12-29）
 
 | 项 | 状态 |
 | --- | --- |
 | schema.sql 语法/幂等/RLS/LWW/触发器/权限/批量/原子性 | ✅ 本地 PGlite 97 项通过（真实 Postgres 语义） |
-| 双端加密信封测试向量 | ✅ 3 组共享夹具 `tests/fixtures/account-vault-vectors.json`（第 1 组即 §9.4 向量）；桌面 Node crypto/WebCrypto 解密+复现已通过；安卓 JCA 互操作待安卓单测确认 |
-| 桌面客户端实现（账号/同步/合并/vault/canonical/UI） | ✅ desktop-account 报告完成：145 项离线测试通过、`npm run build` 与 standalone 配置嵌入已验证；换号、LWW/tombstone、salt/IV、错误口令、离线等场景见 `docs/account-sync-desktop.md`；真实项目客户端验收待 lead/QA |
-| 真实 Supabase 项目 URL/key | ⏳ 待用户提供（lead 转发） |
-| 真实项目执行 schema.sql + Confirm email 关闭 | ⏳ 待用户/lead（按 setup 文档） |
-| 真实项目 E2E（`e2e-real.mjs`：注册/RLS/LWW/隔离） | ⏳ 拿到 URL/key 后 sync-backend/lead 执行；结果补入本文与 supabase/README |
-| 安卓客户端实现 | ⏳ 由 android-lead 汇报；以本文为准 |
-| 双端真实 E2E（含双端互看、vault、切号、离线） | ⏳ 由 lead/QA 在真实项目与构建产物上执行；桌面步骤见 `docs/account-sync-desktop.md` §12，通用清单见本文 §10.3 |
+| 双端加密信封测试向量 | ✅ 3 组共享夹具 `tests/fixtures/account-vault-vectors.json`（第 1 组即 §9.4 向量）；桌面 Node crypto/WebCrypto 解密+复现已通过；Android JCA 互操作已由真实项目 Vault 解锁验证（2026-12-28，见 `docs/account-sync-desktop.md` §12.1）；向量回归见 Android 仓库文档 |
+| 桌面客户端实现（账号/同步/合并/vault/canonical/UI） | ✅ desktop-account 完成；2026-12-28 真实项目客户端验收（§12.1）；2026-12-29 增补复习同步（账号批量 251 项、复习套件 233/233；见 `docs/review-and-quiz.md` §8） |
+| 真实 Supabase 项目 URL/key | ✅ 已创建并提供公共配置（2026-12-28） |
+| 真实项目执行 schema.sql + Confirm email 关闭 | ✅ 已执行（2026-12-28） |
+| 真实项目 E2E（`e2e-real.mjs`：注册/RLS/LWW/隔离） | ✅ **48 passed, 0 failed**（2026-12-28） |
+| 安卓客户端实现 | ✅ 已接入真实项目并完成登录合并/Vault 解锁/只读会话（2026-12-28）；2026-12-29 修复复习冷启动竞态并完成复习同步（§14.1） |
+| 双端真实 E2E（含双端互看、vault、切号、离线） | ⚠️ 部分：双端只读会话、Vault 解锁、复习条目/设置同步已真实走通；换号 UI、离线/401、Vault 重设未真实端到端，详见 §14.1 与 `docs/account-sync-desktop.md` §12.1 末段 |
+| 复习同步（`shared.review_item` / `shared.review_settings`，无需 SQL 迁移） | ✅ 2026-12-29 真实账号 D：7 条 live 复习条目、1 条设置；桌面打包版 ↔ Android 模拟器双向同步；见 §14.1 与 `docs/account-sync-desktop.md` §12.2 |
 | 用户文档 `docs/account-sync-setup.md` | ✅ 已编写，随 Supabase 仪表盘可能变化而更新 |
 | 桌面实现说明 `docs/account-sync-desktop.md` | ✅ desktop-account 编写（含 §12 真实项目验收步骤、配置嵌入、Vault 场景、Electron 安全存储等） |
 
-**需要 lead 在真实项目做的事**：创建项目（Free 档，推荐新加坡/东京，以创建页实际可选为准）→ Authentication → Sign In / Providers → Email 关闭 Confirm email，保持允许注册 → SQL Editor 执行 `supabase/schema.sql` → 提供 Project URL + publishable/anon key（**不要 service_role/数据库密码**）→ 运行 `e2e-real.mjs` 或交给 sync-backend 执行 → 按 §10.3 做客户端/双端验收。
+**需要 lead 在真实项目做的事**（2026-12-27 当时待办；主要项已于 2026-12-28/29 完成，见 §14.1）：创建项目（Free 档，推荐新加坡/东京，以创建页实际可选为准）→ Authentication → Sign In / Providers → Email 关闭 Confirm email，保持允许注册 → SQL Editor 执行 `supabase/schema.sql` → 提供 Project URL + publishable/anon key（**不要 service_role/数据库密码**）→ 运行 `e2e-real.mjs` 或交给 sync-backend 执行 → 按 §10.3 做客户端/双端验收。
+
+### 14.1 后续进展（2026-12-28 / 12-29）
+
+- **账号/同步真实 E2E（2026-12-28）**：真实 Supabase 项目已创建并执行完整 `schema.sql`，关闭 Confirm email；后端契约 `e2e-real.mjs` **48 passed, 0 failed**；桌面注册/合并/Vault/新设备恢复与 Android 登录合并/Vault 解锁/双端只读会话已走通。详见 `docs/account-sync-desktop.md` §12.1。2026-12-27 时的 URL/key、schema 执行、真实 E2E 等待办已由该轮完成；完整范围与未覆盖项（换号 UI、离线/401、Vault 重设等）见 §12.1 末段。
+- **复习集合同步（2026-12-29）**：真实 Supabase 账号 D 上完成桌面打包版 ↔ Android 16 模拟器双向验证：`shared.review_item` 7 条 live、`shared.review_settings` 1 条；登录合并提示列出 5 个复习条目；跨端测试发现并修复 Android 冷启动竞态后，桌面按 LWW 收敛并清空 suppressed。**未重新执行 `schema.sql`、未新增迁移**。详见 `docs/account-sync-desktop.md` §12.2 与 `docs/review-and-quiz.md` §8。
+- **仍未覆盖/待清理**：macOS/Linux 桌面构建、真实模型遵循度、桌面全量测试全绿等未验证；测试账号 D（`qx-review-7c41d2@example.com`）与旧 A/B/C 的云端测试数据待人工清理。以 `docs/review-and-quiz.md` §8 与 `docs/account-sync-desktop.md` §13 为准。
 
 ---
 
@@ -808,6 +888,8 @@ select has_table_privilege('authenticated','public.sync_records','SELECT') as ca
 | android.note | ✅ 全部 | ✅ | ✅ | — |
 | android.settings | ✅ 仅 `savedAt>0` | ❌ | ❌ | 门槛同上 |
 | shared.conversation | ✅ 回溯全部历史 | ✅（随会话删除） | ✅ | — |
+| shared.review_item | ✅ 本机已有条目（桌面打开/对账后自动收录，或手动加入） | ✅ | ✅ | — |
+| shared.review_settings | ✅ 仅当本机显式保存过（`savedAt>0`） | ❌ | ❌ | 与 android.settings 同门槛；未保存不推、远端 tombstone 忽略 |
 | account.secrets | 仅当设置口令且已解锁 | ❌ | ❌ | 未解锁不写；不覆盖未知版本 |
 
 ### 15.3 快速链接与命令

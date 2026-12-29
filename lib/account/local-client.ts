@@ -16,8 +16,12 @@ import type {
 	LocalChatSummary,
 	LocalDataSummary,
 	LocalGraphSummary,
+	LocalReviewItemSummary,
+	LocalReviewSettingsSnapshot,
 	LocalSecretsSnapshot,
 	LocalSettingsSnapshot,
+	ReviewItemApplyWrite,
+	ReviewSettingsApplyWrite,
 	SettingsApplyWrite,
 	SyncMeta,
 	SyncRecordRow,
@@ -74,7 +78,7 @@ export function createLocalApi(options: LocalApiOptions = {}): LocalApi {
 	return {
 		async getState() {
 			const body = await request<{ meta?: SyncMeta | null; summary?: LocalDataSummary }>("/api/account/sync-state");
-			return { meta: body?.meta ?? null, summary: body?.summary ?? { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false } };
+			return { meta: body?.meta ?? null, summary: body?.summary ?? { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false, reviewItems: 0, hasReviewSettings: false } };
 		},
 		async writeMeta(meta) {
 			const body = await request<{ meta?: SyncMeta }>("/api/account/sync-state", { method: "PUT", body: meta });
@@ -111,6 +115,32 @@ export function createLocalApi(options: LocalApiOptions = {}): LocalApi {
 		async applyGraph(writes: GraphApplyWrite[]) {
 			const body = await request<{ results?: ApplyResult[] }>("/api/account/local/graph", { method: "POST", body: { writes } });
 			return Array.isArray(body?.results) ? body.results : [];
+		},
+		async listReviewItems() {
+			const body = await request<{ records?: LocalReviewItemSummary[] }>("/api/account/local/review-items");
+			return Array.isArray(body?.records) ? body.records : [];
+		},
+		async readReviewItem(id) {
+			const body = await request<{ record?: Record<string, unknown> | null }>(`/api/account/local/review-items?id=${encodeURIComponent(id)}`);
+			return body?.record ?? null;
+		},
+		async applyReviewItems(writes: ReviewItemApplyWrite[]) {
+			const body = await request<{ results?: ApplyResult[] }>("/api/account/local/review-items/apply", { method: "POST", body: { writes } });
+			return Array.isArray(body?.results) ? body.results : [];
+		},
+		async readReviewSettings() {
+			return request<LocalReviewSettingsSnapshot>("/api/account/local/review-settings");
+		},
+		async applyReviewSettings(write: ReviewSettingsApplyWrite) {
+			const body = await request<{ result?: ApplyResult }>("/api/account/local/review-settings", { method: "POST", body: write });
+			return body?.result ?? { key: "settings", applied: false, conflict: true };
+		},
+		async reviewResetPending() {
+			const body = await request<{ pending?: boolean }>("/api/account/local/review-reset");
+			return body?.pending === true;
+		},
+		async ackReviewReset() {
+			await request<{ pending?: boolean }>("/api/account/local/review-reset", { method: "POST", body: {} });
 		},
 		async readSecrets() {
 			return request<LocalSecretsSnapshot>("/api/account/local/secrets");

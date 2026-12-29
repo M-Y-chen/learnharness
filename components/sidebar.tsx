@@ -10,7 +10,7 @@ import { isPluginSessionKindId } from "@/src/core";
 import { matchesSessionFilter, recordOfKind, sessionFilters, sessionKindOf, type CatalogSessionKind, type SessionFilter } from "@/components/session-kind-catalog";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { BookOpenCheckIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -40,6 +40,8 @@ import { InteractionLayersProvider, useInteractionLayers, useOptionalInteraction
 import { RecordingSign } from "@/components/recording-sign";
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
 import { AccountSidebarEntry } from "@/components/account/account-sidebar-entry.tsx";
+import { ReviewProvider, useOptionalReview } from "@/components/review/review-provider.tsx";
+import type { DesktopReviewBridge } from "@/types/review-desktop";
 import { createTranslate, useT, type TranslateFunction } from "@/lib/i18n/react.tsx";
 
 /**
@@ -113,6 +115,8 @@ declare global {
 			checkForUpdates?: () => Promise<void>;
 			installUpdate?: () => void;
 			onOpenSettings?: (cb: (section: string) => void) => () => void;
+			/** Review reminders + device prefs + tray (SPEC §6.1; Electron only). */
+			review?: DesktopReviewBridge;
 			takeStartupMessage?: () => Promise<StartupMessageOffer | null>;
 			dismissStartupMessage?: (id: string) => Promise<boolean>;
 		};
@@ -482,6 +486,9 @@ function SessionsSidebar() {
 	const pathname = usePathname();
 	const router = useRouter();
 	const { open: openSettings } = useSettingsDialog();
+	// Optional: the sidebar can render outside the provider in isolated tests.
+	const review = useOptionalReview();
+	const reviewDue = review?.dueCount ?? 0;
 
 	/* New session (owner, 2026-09-13): NO POST — the button opens the
 	   sessionless draft view; the session is created only when the first
@@ -973,6 +980,37 @@ function SessionsSidebar() {
 					))}
 				</PluginSidebarActions>
 
+				{/* Review centre door + due badge (SPEC §6.1): sits between the
+				    create doors and the session list; badge counts today's due +
+				    overdue items from the shared ReviewProvider. */}
+				<div className="mx-3 mb-2 shrink-0" data-testid="review-nav">
+					<Hint label={t("Review")} side="right">
+						<Link
+							href="/review"
+							data-testid="review-entry"
+							aria-current={pathname === "/review" ? "page" : undefined}
+							aria-label={reviewDue > 0 ? t("Review, {count} due", { count: reviewDue }) : t("Review")}
+							className={
+								"flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider transition-colors " +
+								(pathname === "/review"
+									? "bg-accent text-foreground"
+									: "text-muted-foreground hover:bg-accent hover:text-foreground")
+							}
+						>
+							<BookOpenCheckIcon className="size-3 shrink-0" aria-hidden="true" />
+							<span className="min-w-0 flex-1 truncate">{t("Review")}</span>
+							{reviewDue > 0 && (
+								<span
+									data-testid="review-badge"
+									className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 font-ui text-[10px] font-semibold tabular-nums leading-none text-primary"
+								>
+									{reviewDue > 99 ? "99+" : reviewDue}
+								</span>
+							)}
+						</Link>
+					</Hint>
+				</div>
+
 				<div className="mx-3 mb-2 flex items-center gap-2">
 					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">{t("Sessions")}</span>
 					<Hint label={t("Search sessions")} action="sessions-search" side="bottom">
@@ -1286,17 +1324,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
-			<InteractionLayersProvider><SettingsDialogProvider>
-				<SessionsSidebar />
-				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
-				{/* The single document-level keydown listener (keyboard wave A) —
-				    after the content in the tree, but it's window-level so order only
-				    matters for the events it dispatches, never for DOM priority. */}
-				<KeyboardShortcuts />
-				<RecordingSign />
-				<PluginWidgets />
-				<StartupMessage />
-			</SettingsDialogProvider></InteractionLayersProvider>
+			<InteractionLayersProvider>
+				{/* ReviewProvider is app-wide: sidebar badge, review page, settings,
+				    study-override defaults and the desktop reminder scheduler. It
+				    sits inside InteractionLayersProvider (dialogs need the layer
+				    owner) and around SettingsDialogProvider so the sidebar and the
+				    settings surface share the same state. */}
+				<ReviewProvider>
+				<SettingsDialogProvider>
+					<SessionsSidebar />
+					<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+					{/* The single document-level keydown listener (keyboard wave A) —
+					    after the content in the tree, but it's window-level so order only
+					    matters for the events it dispatches, never for DOM priority. */}
+					<KeyboardShortcuts />
+					<RecordingSign />
+					<PluginWidgets />
+					<StartupMessage />
+				</SettingsDialogProvider>
+				</ReviewProvider>
+			</InteractionLayersProvider>
 		</HostContentRootContext.Provider>
 		</HostRouteLifetimeProvider>
 	);

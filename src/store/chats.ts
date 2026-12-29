@@ -14,6 +14,7 @@ import { PATHS } from "../../config.ts";
 import { emit } from "../core/events.ts";
 import type { ChatStore, ChatWriteOptions } from "../core/ports.ts";
 import type { ChatRecord, ChatSessionKindBinding, ChatSettings, ChatSummary, ExtractionRunUsage, ImageSnapshot, PlanTree, PluginSessionKindId, SavedChatRecord, SideChatThread, TurnUsage } from "../core/contracts.ts";
+import type { StudyConfig } from "../core/review.ts";
 import { BOUND_PLUGIN_CHAT_VERSION, CURRENT_CHAT_VERSION, MAX_READABLE_CHAT_VERSION } from "../core/contracts.ts";
 import { hasNoBoundRecord, savedSessionKindBinding } from "../core/session-kinds.ts";
 import { sameAntigravityResume, validAntigravityResume, type AntigravityResumeReference, type StoredChatRecord, type StoredSideChatThread } from "../core/antigravity-resume.ts";
@@ -397,6 +398,15 @@ function saveSettings(id: string, settings: ChatSettings): void {
 	writeChat(record, "metadata");
 }
 
+/** Persist the session's frozen StudyConfig (created once at birth). Like
+ *  saveSettings: not conversation activity, so updatedAt stays put. */
+function saveStudy(id: string, study: StudyConfig): void {
+	const record = getStoredChat(id);
+	if (!record) throw new Error(`Chat not found: ${id}`);
+	record.study = study;
+	writeChat(record, "metadata");
+}
+
 /** Rename a session (the header's click-to-edit title, 2026-09-17). Like
  * saveSettings, a rename is NOT conversation activity: updatedAt stays put
  * so sidebar order never churns. Same fallback as createChat — the empty
@@ -487,6 +497,7 @@ export const chatStore: ChatStore = {
 	saveImageSnapshot,
 	saveTree,
 	saveSettings,
+	saveStudy,
 	renameChat,
 	deleteChat,
 	appendTurnUsage,

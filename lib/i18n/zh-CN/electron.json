@@ -46,5 +46,9 @@
   "Complete sign-in in your browser.": "请在浏览器中完成登录。",
   "Waiting for the provider…": "正在等待服务商…",
   "Sign-in action expired.": "登录操作已过期。",
-  "Sign-in cancelled.": "已取消登录。"
+  "Sign-in cancelled.": "已取消登录。",
+  "Open Main Window": "打开主窗口",
+  "Open Review": "打开复习",
+  "Open Review ({n})": "打开复习（{n}）",
+  "Review due: {n}": "待复习 {n} 个"
 }

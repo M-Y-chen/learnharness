@@ -48,6 +48,8 @@ import { toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL, PRACTICE_CONCLU
 import type { ChatGPTRequestCycle } from "./chatgpt-request-cycle.ts";
 import { usageWasAdmitted } from "./subscription-request-cycle.ts";
 import { PluginQuestionLedger, type NativePluginQuestionContribution } from "./plugin-question-tools.ts";
+import { buildStudyPromptBlock } from "../core/review-prompt.ts";
+import type { StudyConfig } from "../core/review.ts";
 
 /**
  * The two teaching-side agents (docs/archive/probe-teach-split.md): the PROBER and
@@ -215,6 +217,11 @@ export interface AgentBuildOptions {
 	/** The session's kind; absent reads as the native kind of the agent
 	 *  (teach for prober/teacher, practice for practice). */
 	sessionKind?: AgentSessionKind;
+	/** Frozen StudyConfig from the chat record (SPEC §5.1). Absent on old
+	 *  sessions: no study block is injected and the legacy prompt is intact.
+	 *  The chat-handler resolves it from the record; the agent layer never
+	 *  imports the store. */
+	study?: StudyConfig;
 	/** Native conversation identity: the existing persisted chat id, reused
 	 * across reconstructed prober, teacher, and practice Agents.
 	 * Debug: when set AND LH_PROVIDER_EVENTS=1, raw provider stream events
@@ -427,9 +434,13 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	// The localized fork appends the output-language policy LAST (after builtin
 	// and plugin/session-kind instructions); English mode is a byte-identical
 	// no-op, so upstream prompt composition is unchanged.
-	const systemPrompt = withLanguagePolicy(contributions?.instructions.length
+	// SPEC §5.2: the App-generated study configuration block is appended at
+	// the END of the composed prompt (after builtin + plugin instructions,
+	// before the language policy) so it overrides static counts/difficulty.
+	const studyBlock = opts.study ? buildStudyPromptBlock(opts.study, { messages: opts.messages as unknown as readonly import("../core/native-messages.ts").LhMessage[] }) : "";
+	const systemPrompt = withLanguagePolicy([contributions?.instructions.length
 		? [builtinPrompt, ...contributions.instructions].join("\n\n---\n\n")
-		: builtinPrompt);
+		: builtinPrompt, ...(studyBlock ? [studyBlock] : [])].join("\n\n---\n\n"));
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is
 	// the normal no-observer path (tests, env-off).
@@ -640,4 +651,3 @@ export type ProberAgent = ReturnType<typeof createProberAgent>;
 export type TeacherAgent = ReturnType<typeof createTeacherAgent>;
 export type PracticeAgent = ReturnType<typeof createPracticeAgent>;
 export type TeachingAgent = ProberAgent | TeacherAgent | PracticeAgent | ReturnType<typeof createFreeAgent>;
-

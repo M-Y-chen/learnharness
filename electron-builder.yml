@@ -106,6 +106,16 @@ files:
   # Main-process ID-token signature verification (no bundled OAuth implementation).
   - node_modules/jose/**/*
 extraResources:
+  # Review reminders (SPEC §6.1): tray + notification artwork. These are
+  # byte-identical copies of the brand icon (build/icon.ico / build/icon.png)
+  # — never a new mark — shipped OUTSIDE the asar so the main process can
+  # load them from process.resourcesPath at runtime on every target.
+  # electron/**/* also packs electron/assets as an asar fallback, and the
+  # existing win.icon / linux.icon / mac.icon keep the brand icon unchanged.
+  - from: electron/assets/tray.ico
+    to: tray.ico
+  - from: electron/assets/tray.png
+    to: tray.png
   # Attribution/license for the bounded local Pi cutoff-selector port.
   - from: docs/compaction-accounting.md
     to: licenses/pi-compaction.md

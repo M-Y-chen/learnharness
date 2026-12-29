@@ -26,6 +26,12 @@ export * from "./source-label.ts";
 export * from "./render-settings.ts";
 
 export * from "./question-core.ts";
+// Review feature (SPEC §1–§5): shared pure core for the desktop UI/server and
+// the mobile contract. FSRS-6 itself lives in src/review/fsrs.ts (fsrs-core).
+export * from "./review.ts";
+export * from "./review-prompt.ts";
+export * from "./review-ics.ts";
+export * from "../review/fsrs.ts";
 // The event bus (push architecture, 2026-10-02): vocabulary + emit/subscribe
 // for every layer; the browser shell consumes the types + the runtime names
 // through this barrel (shell law: pure core via @/src/core only).

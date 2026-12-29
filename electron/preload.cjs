@@ -27,6 +27,20 @@
  *   window.lh.onOpenSettings(cb) — menu navigation, buffered until React
  *   subscribes after a window is reopened. Browser builds have no bridge.
  *
+ *   window.lh.review — review reminders (SPEC §6.1; main: electron/main.cjs,
+ *   validation + storage: electron/review-device.cjs):
+ *     getDevicePrefs() → {closeToTray, launchAtLogin} (userData/review-device.json)
+ *     setDevicePrefs({closeToTray?, launchAtLogin?}) → the full new prefs;
+ *       persists and applies launch-at-login immediately.
+ *     notify({title, body, kind:"digest"|"snooze"}) → {ok, reason?}; main shows
+ *       a native Notification and, on click, shows the window then sends
+ *       "lh:open-review" to this renderer.
+ *     onOpenReview(cb) → subscribe to "lh:open-review" (tray / notification
+ *       click); buffered until React subscribes, returns unsubscribe.
+ *     setDueCount(n) → updates the tray tooltip/menu label.
+ *   Main process validates every payload and only accepts the trusted app
+ *   window's main frame; no path, OS or Node capability crosses this bridge.
+ *
  *   window.lh.setAppearance(a) — the active theme's { mode, background }
  *   (theme wave, 2026-11-04): main sets nativeTheme.themeSource and
  *   repaints the native window background / control overlay to match.
@@ -40,6 +54,18 @@ let pendingOpenSettings = null;
 ipcRenderer.on("lh:open-settings", (_event, section) => {
 	if (openSettingsListener) openSettingsListener(section);
 	else pendingOpenSettings = section;
+});
+
+// "Open review" navigation (tray "打开复习" / notification click). Buffered
+// like open-settings: a click can arrive before React has subscribed (cold
+// window, hidden-to-tray start, or a notification shown during startup).
+let openReviewListener = null;
+let pendingOpenReview = null;
+ipcRenderer.on("lh:open-review", (_event, payload) => {
+	const source = payload?.source === "tray" || payload?.source === "notification" ? payload.source : "unknown";
+	const opened = { source };
+	if (openReviewListener) openReviewListener(opened);
+	else pendingOpenReview = opened;
 });
 
 contextBridge.exposeInMainWorld("lh", {
@@ -130,5 +156,25 @@ contextBridge.exposeInMainWorld("lh", {
 		return () => {
 			if (openSettingsListener === cb) openSettingsListener = null;
 		};
+	},
+	// Review reminders. Every payload is re-validated in main
+	// (electron/review-device.cjs); only boolean/text/int shapes cross here.
+	review: {
+		getDevicePrefs: () => ipcRenderer.invoke("lh:review:device-prefs:get"),
+		setDevicePrefs: (patch) => ipcRenderer.invoke("lh:review:device-prefs:set", patch),
+		notify: (payload) => ipcRenderer.invoke("lh:review:notify", payload),
+		setDueCount: (count) => ipcRenderer.invoke("lh:review:due-count", count),
+		onOpenReview: (cb) => {
+			if (typeof cb !== "function") throw new TypeError("onOpenReview expects a function.");
+			openReviewListener = cb;
+			if (pendingOpenReview !== null) {
+				const opened = pendingOpenReview;
+				pendingOpenReview = null;
+				cb(opened);
+			}
+			return () => {
+				if (openReviewListener === cb) openReviewListener = null;
+			};
+		},
 	},
 });

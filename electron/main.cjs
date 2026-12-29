@@ -35,7 +35,7 @@
  *     would shadow every settings-page key change until restart.
  */
 
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog, screen, safeStorage } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog, screen, safeStorage, Tray, Notification, nativeImage } = require("electron");
 const { expandAppWindow } = require("./window-expansion.cjs");
 const { pickAttachmentPath } = require("./attachment-picker.cjs");
 const { attachContextMenu } = require("./context-menu.cjs");
@@ -49,6 +49,7 @@ const { repointDesktopEntries } = require("./desktop-entry.cjs");
 const { registerUIPreferences } = require("./ui-preferences.cjs");
 const { registerAccountStorage } = require("./account-store.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
+const { createDevicePrefsStore, parseDevicePrefsPatch, parseNotifyPayload, normalizeDueCount } = require("./review-device.cjs");
 const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -71,6 +72,9 @@ const BRAND_NAME_ZH = PRODUCT_NAME;
 const APP_ID = "com.mychen.qingxue";
 /** Factual upstream attribution — this is an unofficial derivative. */
 const UPSTREAM_URL = "https://github.com/amosblomqvist/learnharness";
+/** Review feature: `--hidden` starts the window hidden in the tray (used by
+ *  the launch-at-login entry so a login start never steals focus). */
+const START_HIDDEN = process.argv.includes("--hidden");
 
 // APP NAME → userData: the profile dir is exactly "Qingxue" in dev AND
 // packaged — a RETAINED technical identity (2026-12-27 rename) so existing
@@ -171,11 +175,14 @@ if (process.argv.includes("--browser-service")) {
 		app.quit();
 	} else {
 		app.on("second-instance", () => {
-			const win = BrowserWindow.getAllWindows()[0];
+			// A window hidden to the tray is still a window: restore it instead
+			// of just focusing something invisible.
+			const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
 			if (win) {
 				if (win.isMinimized()) win.restore();
+				if (!win.isVisible()) win.show();
 				win.focus();
-			}
+			} else reopenWindow?.();
 		});
 		main();
 	}
@@ -190,6 +197,15 @@ let subscriptionChild = null;
 let desktopAPISecret = null;
 let reopenWindow = null;
 const trustedAppWindows = new Set();
+// Review reminders + tray (review feature, 2026-12-29). `reviewPrefs` mirrors
+// userData/review-device.json; `isQuitting` is the single line between
+// "close window → hide to tray" and a real quit (tray Quit / app-menu Quit /
+// Ctrl+Q / update install / window-all-closed with closeToTray off).
+let reviewStore = null;
+let reviewPrefs = { closeToTray: true, launchAtLogin: false };
+let isQuitting = false;
+let tray = null;
+let dueCount = 0;
 
 // A GUI shell must never die to a stray exception (EPIPE dialogs, a race
 // in an event handler): the window + child server are the product, and
@@ -256,6 +272,253 @@ function log(line) {
 		fs.appendFileSync(path.join(dir, "main.log"), `[${stamp}] ${line}\n`);
 	} catch {
 		/* best effort */
+	}
+}
+
+/* ── Review feature (2026-12-29, SPEC §1.3 / §3.3 / §6.1) ──────────────────
+ * Tray, close-to-tray, launch at login and system notifications. Everything
+ * here is main-process plumbing around renderer-owned scheduling: the
+ * ReviewProvider decides WHEN a reminder is due and calls window.lh.review;
+ * main only persists device prefs, applies the OS login item, shows the
+ * native notification and turns a click into "show window + lh:open-review".
+ *
+ * Boundary between hiding and quitting:
+ *   - window close (X / Alt+F4 / window.close()) → event.preventDefault() +
+ *     win.hide() only while `closeToTray` is on and this is NOT a real quit;
+ *   - tray "退出", application-menu Quit (Ctrl+Q accelerator), macOS ⌘Q,
+ *     update install and the closeToTray-off window-all-closed path all reach
+ *     the ORIGINAL app.quit()/before-quit path: `isQuitting` flips true in
+ *     before-quit, so the close handler lets the window close and killServer
+ *     still cleans up the child server exactly as before.
+ *
+ * `backgroundThrottling: false` on the window (see createWindow) keeps the
+ * renderer's reminder timers running while the window is hidden in the tray.
+ */
+
+/** Resolve a runtime icon: extraResources first when packaged (guaranteed
+ *  outside the asar), then the asar copy under electron/assets. */
+function reviewIconPath(name) {
+	const dirs = [];
+	if (app.isPackaged && typeof process.resourcesPath === "string") dirs.push(process.resourcesPath);
+	dirs.push(path.join(__dirname, "assets"));
+	for (const dir of dirs) {
+		const candidate = path.join(dir, name);
+		try {
+			if (fs.existsSync(candidate)) return candidate;
+		} catch {
+			/* keep looking */
+		}
+	}
+	return null;
+}
+
+function trayIconPath() {
+	const order = process.platform === "win32" ? ["tray.ico", "tray.png"] : ["tray.png", "tray.ico"];
+	for (const name of order) {
+		const found = reviewIconPath(name);
+		if (found) return found;
+	}
+	return null;
+}
+
+function reviewNotificationIcon() {
+	const file = reviewIconPath("tray.png") ?? reviewIconPath("tray.ico");
+	if (!file) return undefined;
+	try {
+		const image = nativeImage?.createFromPath?.(file);
+		return image && !image.isEmpty() ? image : file;
+	} catch {
+		return file;
+	}
+}
+
+/** Show/restore/focus the main window, recreating it if the platform closed
+ *  it (macOS with closeToTray off). Returns the window, or null if creation
+ *  failed. */
+function showMainWindow() {
+	let win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed?.());
+	if (!win) {
+		try {
+			win = reopenWindow?.();
+		} catch (err) {
+			log(`window reopen failed: ${err?.stack ?? err}`);
+		}
+		if (!win) return null;
+	}
+	if (win.isDestroyed?.()) return null;
+	if (win.isMinimized?.()) win.restore();
+	if (!win.isVisible?.()) win.show();
+	win.focus();
+	return win;
+}
+
+/** Tray "打开复习" and notification click: foreground the window and tell the
+ *  renderer to open /review. preload buffers the event until React subscribes. */
+function openReview(source) {
+	const win = showMainWindow();
+	if (!win) return;
+	const send = () => {
+		try {
+			win.webContents.send("lh:open-review", { source });
+		} catch (err) {
+			log(`open-review send failed: ${err?.message ?? err}`);
+		}
+	};
+	try {
+		if (win.webContents.isLoadingMainFrame?.()) win.webContents.once("did-finish-load", send);
+		else send();
+	} catch {
+		/* window mid-teardown — nothing to notify */
+	}
+}
+
+/** The ONLY explicit "quit for real" entry point besides app.quit() paths. */
+function quitForReal() {
+	isQuitting = true;
+	app.quit();
+}
+
+function trayLabels() {
+	const { t } = menuLocalization();
+	return {
+		openMain: t("Open Main Window"),
+		openReview: dueCount > 0 ? t("Open Review ({n})", { n: dueCount }) : t("Open Review"),
+		quit: t("Quit {app}", { app: PRODUCT_NAME }),
+		due: t("Review due: {n}", { n: dueCount }),
+	};
+}
+
+function trayTooltipText() {
+	return dueCount > 0 ? `${PRODUCT_NAME} · ${trayLabels().due}` : PRODUCT_NAME;
+}
+
+function buildTrayMenu() {
+	const labels = trayLabels();
+	return Menu.buildFromTemplate([
+		{ label: labels.openMain, click: () => void showMainWindow() },
+		{ label: labels.openReview, click: () => openReview("tray") },
+		{ type: "separator" },
+		{ label: labels.quit, click: () => quitForReal() },
+	]);
+}
+
+/** Rebuild the tray tooltip + menu text (due count or UI language changed). */
+function refreshTray() {
+	if (!tray) return;
+	try {
+		if (tray.isDestroyed?.()) {
+			tray = null;
+			return;
+		}
+		tray.setToolTip(trayTooltipText());
+		tray.setContextMenu(buildTrayMenu());
+	} catch (err) {
+		log(`tray: refresh failed (${err?.message ?? err})`);
+	}
+}
+
+function createTray() {
+	// Tests boot main() with Electron stubs that have no Tray; the real
+	// binary always does. Failure here must never keep the app from starting.
+	if (tray || typeof Tray !== "function") return;
+	const icon = trayIconPath();
+	if (!icon) {
+		log("tray: icon asset missing — tray unavailable");
+		return;
+	}
+	try {
+		tray = new Tray(icon);
+		tray.setToolTip(trayTooltipText());
+		tray.setContextMenu(buildTrayMenu());
+		// Windows: left click shows the window; right click opens the menu.
+		tray.on("click", () => void showMainWindow());
+		tray.on("double-click", () => void showMainWindow());
+		log(`tray: ready (${path.basename(icon)})`);
+	} catch (err) {
+		log(`tray: failed (${err?.stack ?? err}) — continuing without tray`);
+		try {
+			tray?.destroy?.();
+		} catch {
+			/* nothing to clean up */
+		}
+		tray = null;
+	}
+}
+
+function destroyTray() {
+	const current = tray;
+	tray = null;
+	try {
+		current?.destroy?.();
+	} catch {
+		/* already gone */
+	}
+}
+
+/** Login-item arguments. On Windows the login entry starts the app with
+ *  `--hidden`, so an autostart never opens a window over the user's work.
+ *  Dev (`electron .`) needs the app path before the flag; packaged builds
+ *  launch their own executable. Linux has no Electron login-item API. */
+function loginItemSettingsFor(openAtLogin) {
+	if (process.platform === "win32") {
+		if (app.isPackaged) return { openAtLogin, args: ["--hidden"] };
+		const appPath = app.getAppPath();
+		return { openAtLogin, path: process.execPath, args: [appPath.includes(" ") ? `"${appPath}"` : appPath, "--hidden"] };
+	}
+	if (process.platform === "darwin") return { openAtLogin };
+	return null;
+}
+
+/** Apply launchAtLogin to the OS. Only called when the pref changes (or to
+ *  roll back a failed save) — never on every start, so a login item the user
+ *  disabled in Task Manager / Startup Apps is not silently re-enabled. */
+function applyLoginItemSetting(openAtLogin) {
+	if (typeof app.setLoginItemSettings !== "function") return false;
+	const settings = loginItemSettingsFor(openAtLogin);
+	if (!settings) return false;
+	app.setLoginItemSettings(settings);
+	return true;
+}
+
+/** Read the OS state back for diagnostics / verification. */
+function readLoginItemState(openAtLogin) {
+	try {
+		if (typeof app.getLoginItemSettings !== "function") return null;
+		const settings = loginItemSettingsFor(openAtLogin);
+		if (!settings) return null;
+		const state = app.getLoginItemSettings({
+			...(settings.path ? { path: settings.path } : {}),
+			...(settings.args ? { args: settings.args } : {}),
+		});
+		return {
+			openAtLogin: !!state?.openAtLogin,
+			executableWillLaunchAtLogin: !!state?.executableWillLaunchAtLogin,
+			launchItems: Array.isArray(state?.launchItems) ? state.launchItems.map((item) => ({ name: item?.name, path: item?.path, args: item?.args })) : [],
+		};
+	} catch {
+		return null;
+	}
+}
+
+/** Native review reminder. Returns {ok, reason?}: invalid payloads and
+ *  unsupported platforms fail without throwing; click → show window + open
+ *  /review. (OS-level "notifications are off" is not queryable in Electron;
+ *  an asynchronous `failed` event is logged.) */
+function showReviewNotification({ title, body, kind }) {
+	if (typeof Notification !== "function" || (typeof Notification.isSupported === "function" && !Notification.isSupported())) {
+		return { ok: false, reason: "not-supported" };
+	}
+	try {
+		const icon = reviewNotificationIcon();
+		const notification = new Notification({ title, body, ...(icon ? { icon } : {}) });
+		notification.on("click", () => openReview("notification"));
+		notification.on("failed", (_event, error) => log(`notification failed: ${error ?? "unknown error"}`));
+		notification.on("show", () => log(`notification shown: kind=${kind}`));
+		notification.show();
+		return { ok: true };
+	} catch (err) {
+		log(`notification error: ${err?.message ?? err}`);
+		return { ok: false, reason: "not-shown" };
 	}
 }
 
@@ -365,7 +628,7 @@ function openExternalLink(target) {
  *  - will-navigate pinned to the app origin; window.open always denied —
  *    external links go to the real browser via shell.openExternal, for
  *    http, https and mailto only (openExternalLink). */
-function createWindow(url, beforeLoad) {
+function createWindow(url, beforeLoad, { hidden = false } = {}) {
 	const win = new BrowserWindow({
 		width: 1440,
 		height: 900,
@@ -399,6 +662,12 @@ function createWindow(url, beforeLoad) {
 			contextIsolation: true,
 			sandbox: true,
 			nodeIntegration: false,
+			// Review reminders (SPEC §6.1): the renderer's scheduler (timers for
+			// the daily digest + per-item snoozes) must keep firing while the
+			// window is hidden in the tray. Chromium otherwise throttles hidden
+			// timers to ~1/minute, which would turn a 20:00 reminder into 20:01+
+			// and make 10-minute snoozes unreliable.
+			backgroundThrottling: false,
 			...(process.env.LH_DEV_URL ? { additionalArguments: ["--lh-web-subscriptions"] } : {}),
 			preload: path.join(__dirname, "preload.cjs"),
 		},
@@ -424,6 +693,16 @@ function createWindow(url, beforeLoad) {
 
 	trustedAppWindows.add(win);
 	win.once("closed", () => trustedAppWindows.delete(win));
+	// Close-to-tray vs real quit (see the review-feature block above):
+	// hide only while closeToTray is on AND this close is not part of a quit.
+	// preventDefault keeps the window (and its renderer timers) alive in the
+	// tray; the real-quit paths set isQuitting in before-quit and fall through
+	// to the normal close → window-all-closed → quit flow.
+	win.on?.("close", (event) => {
+		if (isQuitting || !reviewPrefs.closeToTray) return;
+		event.preventDefault();
+		win.hide();
+	});
 	const allowedOrigin = () => new URL(url).origin;
 	// Deny-by-default; the ONLY grants are media (mic/STT groundwork) and
 	// clipboard-sanitized-write — the copy affordances in the transcript
@@ -468,6 +747,8 @@ function createWindow(url, beforeLoad) {
 		// A page reload is also how a language switch takes effect in the
 		// renderer; rebuild the native menu against the same saved setting.
 		installMenu();
+		// Tray labels follow the same UI language.
+		refreshTray();
 	});
 	win.webContents.on("before-input-event", (event, input) => {
 		if (input.type !== "keyDown" || !(input.meta || input.control)) return;
@@ -478,7 +759,12 @@ function createWindow(url, beforeLoad) {
 		event.preventDefault();
 	});
 
-	win.once("ready-to-show", () => win.show());
+	// `--hidden` (launch at login): a hidden first window keeps the renderer
+	// alive in the tray; the user opens it from the tray / second launch.
+	// Reopened windows (macOS after a real close) always show normally.
+	win.once("ready-to-show", () => {
+		if (!hidden) win.show();
+	});
 	return win;
 }
 
@@ -765,7 +1051,11 @@ function installMenu() {
 				role("hide", "Hide {app}", { app: brand }),
 				role("hideOthers", "Hide Others"),
 				{ type: "separator" },
-				role("quit", "Quit {app}", { app: brand }),
+				// Ctrl+Q / ⌘Q is a REAL quit: the role calls app.quit(), which
+				// fires before-quit (isQuitting = true) so close-to-tray does not
+				// swallow it. The explicit accelerator also binds Ctrl+Q on
+				// Windows/Linux, where the stock quit role has none.
+				{ ...role("quit", "Quit {app}", { app: brand }), accelerator: "CommandOrControl+Q" },
 			],
 		},
 		{ label: t("Edit"), submenu: [role("undo", "Undo"), role("redo", "Redo"), { type: "separator" }, role("cut", "Cut"), role("copy", "Copy"), role("paste", "Paste"), role("selectAll", "Select All")] },
@@ -811,8 +1101,16 @@ async function main() {
 		if (process.platform !== "darwin") app.quit();
 	});
 
-	// The child must not outlive us — cover every quit path.
-	app.on("before-quit", killServer);
+	// The child must not outlive us — cover every quit path. This is also the
+	// single place that marks a REAL quit: every close-to-tray path checks
+	// `isQuitting`, so app.quit() (tray Quit, menu Quit / Ctrl+Q, update
+	// install, window-all-closed) closes the window instead of hiding it and
+	// the original killServer cleanup still runs.
+	app.on("before-quit", () => {
+		isQuitting = true;
+		killServer();
+	});
+	app.on("will-quit", destroyTray);
 	process.on("exit", killServer);
 	process.on("SIGHUP", killServer);
 
@@ -826,6 +1124,10 @@ async function main() {
 	});
 	appearance = readAppearance(dataDir);
 	nativeTheme.themeSource = themeSourceFor(appearance.mode);
+	// Review device prefs must be known before the first window exists: the
+	// window's close handler reads reviewPrefs.closeToTray on every close.
+	reviewStore = createDevicePrefsStore(app.getPath("userData"), { log });
+	reviewPrefs = reviewStore.read();
 
 	// Dev mode: point at a running `next dev` server (LH_DEV_URL) — no
 	// spawn, no packaging, full HMR. The rest of this shell still applies
@@ -887,6 +1189,82 @@ async function main() {
 	// Account cloud session tokens: safeStorage-encrypted in userData, narrow IPC only.
 	registerAccountStorage({ ipcMain, app, safeStorage, BrowserWindow, trustedAppWindows, origin: new URL(url).origin });
 
+	// Review reminders (SPEC §6.1): device prefs, native notification, tray due
+	// count. Same trust rule as every other desktop IPC — only the trusted app
+	// window's main frame at the exact app origin. Main re-validates every
+	// payload (electron/review-device.cjs); the renderer supplies no path.
+	const requireTrustedReview = (event) => {
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) {
+			throw new Error("Untrusted desktop request.");
+		}
+	};
+	ipcMain.handle("lh:review:device-prefs:get", (event) => {
+		requireTrustedReview(event);
+		return { closeToTray: reviewPrefs.closeToTray, launchAtLogin: reviewPrefs.launchAtLogin };
+	});
+	ipcMain.handle("lh:review:device-prefs:set", (event, patch) => {
+		requireTrustedReview(event);
+		let parsed;
+		try {
+			parsed = parseDevicePrefsPatch(patch);
+		} catch {
+			throw new Error("Invalid device preferences.");
+		}
+		const previous = reviewPrefs;
+		const next = { ...previous, ...parsed };
+		if (next.closeToTray === previous.closeToTray && next.launchAtLogin === previous.launchAtLogin) return { ...previous };
+		const loginChanged = next.launchAtLogin !== previous.launchAtLogin;
+		if (loginChanged) {
+			if (process.platform === "win32" || process.platform === "darwin") {
+				try {
+					applyLoginItemSetting(next.launchAtLogin);
+					log(`review: launch-at-login → ${next.launchAtLogin} (os readback: ${readLoginItemState(next.launchAtLogin)?.openAtLogin ?? "n/a"})`);
+				} catch (err) {
+					log(`review: launch-at-login failed (${err?.message ?? err})`);
+					throw new Error("Could not update launch at login.");
+				}
+			} else if (next.launchAtLogin) {
+				throw new Error("Launch at login is not supported on this platform.");
+			}
+		}
+		try {
+			reviewStore.write(next);
+		} catch (err) {
+			log(`review: device prefs write failed (${err?.message ?? err})`);
+			// Keep the OS and the file in agreement if the save failed.
+			if (loginChanged) {
+				try {
+					applyLoginItemSetting(previous.launchAtLogin);
+				} catch {
+					/* best-effort rollback */
+				}
+			}
+			throw new Error("Could not save device preferences.");
+		}
+		reviewPrefs = next;
+		return { closeToTray: reviewPrefs.closeToTray, launchAtLogin: reviewPrefs.launchAtLogin };
+	});
+	ipcMain.handle("lh:review:notify", (event, payload) => {
+		requireTrustedReview(event);
+		let parsed;
+		try {
+			parsed = parseNotifyPayload(payload);
+		} catch {
+			return { ok: false, reason: "invalid-payload" };
+		}
+		return showReviewNotification(parsed);
+	});
+	ipcMain.handle("lh:review:due-count", (event, count) => {
+		requireTrustedReview(event);
+		const next = normalizeDueCount(count);
+		if (next === null) return { ok: false };
+		if (next !== dueCount) {
+			dueCount = next;
+			refreshTray();
+		}
+		return { ok: true };
+	});
+
 	// Renderer controls contain no token/URL/code operation. The separate server
 	// child is the only recipient of credential leases over inherited IPC.
 	ipcMain.handle("lh:chatgpt:control", async (event, command) => {
@@ -924,6 +1302,10 @@ async function main() {
 	});
 
 	installMenu();
+	// Tray exists independently of closeToTray: it is how a hidden window is
+	// brought back, how /review is opened from the tray, and where the real
+	// "退出" lives. A tray failure is logged and the app keeps working.
+	createTray();
 
 	// Auto-update (Wave C): wire the updater before the window so the
 	// banner channel is live from first paint; the first check and the 24h
@@ -969,7 +1351,15 @@ async function main() {
 	});
 	reopenWindow = () => { chatgpt?.resume(); subscriptions?.resume(); return createWindow(url); };
 	app.on("activate", () => {
-		if (BrowserWindow.getAllWindows().length === 0) reopenWindow();
+		// macOS convention: the app stays resident. A window hidden to the tray
+		// is still a window, so clicking the Dock icon must show it again.
+		const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+		if (!win) reopenWindow();
+		else if (!win.isVisible()) {
+			if (win.isMinimized()) win.restore();
+			win.show();
+			win.focus();
+		}
 	});
 	createWindow(url, firstWindow => {
 		const fromFirstWindow = event => !firstWindow.isDestroyed() && event.sender === firstWindow.webContents &&
@@ -989,7 +1379,7 @@ async function main() {
 		}
 		ipcMain.handle("lh:startup-message:take", event => messages && fromFirstWindow(event) ? messages.take() : null);
 		ipcMain.handle("lh:startup-message:dismiss", (event, id) => !!messages && fromFirstWindow(event) && messages.dismiss(id));
-	});
+	}, { hidden: START_HIDDEN });
 	log(`window open: ${url}`);
 	// Startup + 24h checks stay main-owned and read the current preference.
 	// No renderer subscription is required; late loads retrieve the snapshot.

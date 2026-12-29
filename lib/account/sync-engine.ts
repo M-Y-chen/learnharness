@@ -27,6 +27,7 @@ import { withRetry, DEFAULT_RETRY } from "./retry.ts";
 import { buildDesktopCanonical, parseCanonicalConversation } from "./canonical.ts";
 import { isSyncedGraphPath } from "./graph-filter.ts";
 import { sanitizeSettingsForSync } from "./settings-sync.ts";
+import { normalizeReviewSettings, validateReviewItemPayload } from "../../src/core/review.ts";
 import {
 	DESKTOP_COLLECTIONS,
 	SYNC_BATCH_LIMIT,
@@ -40,7 +41,11 @@ import {
 	type LocalChatSummary,
 	type LocalGraphSummary,
 	type LocalSettingsSnapshot,
+	type LocalReviewItemSummary,
+	type LocalReviewSettingsSnapshot,
 	type PushRecord,
+	type ReviewItemApplyWrite,
+	type ReviewSettingsApplyWrite,
 	type SettingsApplyWrite,
 	type SyncMeta,
 	type SyncRecordMeta,
@@ -56,6 +61,18 @@ export interface SyncLocalStore {
 	listGraph(): Promise<LocalGraphSummary[]>;
 	readGraphFile(path: string): Promise<string | null>;
 	applyGraph(writes: GraphApplyWrite[]): Promise<ApplyResult[]>;
+	/** Local review queue items (shared.review_item). */
+	listReviewItems(): Promise<LocalReviewItemSummary[]>;
+	readReviewItem(id: string): Promise<Record<string, unknown> | null>;
+	applyReviewItems(writes: ReviewItemApplyWrite[]): Promise<ApplyResult[]>;
+	/** Local review settings; exists only when explicitly saved (savedAt > 0). */
+	readReviewSettings(): Promise<LocalReviewSettingsSnapshot>;
+	applyReviewSettings(write: ReviewSettingsApplyWrite): Promise<ApplyResult>;
+	/** Present when the local review file was recovered from corruption: the
+	 *  engine forgets old review-item snapshots first (pull = restore) instead
+	 *  of tombstoning cloud items. Optional for in-memory fakes. */
+	reviewResetPending?(): Promise<boolean>;
+	ackReviewReset?(): Promise<void>;
 }
 
 export interface SyncMetaStore {
@@ -91,7 +108,7 @@ export interface SyncRunResult {
 	pulled: number;
 	pushed: Record<string, number>;
 	pushedTotal: number;
-	applied: { chats: number; settings: boolean; graph: number; conversations: number };
+	applied: { chats: number; settings: boolean; graph: number; conversations: number; reviewItems: number; reviewSettings: boolean };
 	conflicts: string[];
 	/** Live shared.conversation rows from this pull (all platforms). */
 	cloudConversations: CloudConversationEntry[];
@@ -112,7 +129,7 @@ interface PushEntry {
 	record: PushRecord;
 	pushed: { time: number; hash: string; deleted: boolean };
 	id: string;
-	base: { updatedAt?: string | null; hash?: string | null };
+	base: { updatedAt?: string | null; hash?: string | null; savedAt?: number };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -158,6 +175,20 @@ async function normalizeRemote(collection: string, row: SyncRecordRow): Promise<
 			if (!canonical || canonical.id !== row.record_id) return null;
 			return { row, deleted: false, hash: await hashPayload(canonical), time, iso, payload: canonical };
 		}
+		case SYNC_COLLECTION.reviewItem: {
+			// Full ReviewItem v1 payload, stored AS RECEIVED (never rewritten) so
+			// the canonical hash stays identical across devices. Unknown/newer
+			// schema versions and malformed rows are ignored (conservative).
+			if (!validateReviewItemPayload(row.payload) || row.payload.id !== row.record_id) return null;
+			return { row, deleted: false, hash: await hashPayload(row.payload), time, iso, payload: row.payload };
+		}
+		case SYNC_COLLECTION.reviewSettings: {
+			// Settings-class record: normalize/fill defaults and drop unknown
+			// fields; newer schema versions are ignored.
+			if (!isPlainObject(row.payload) || row.payload.schemaVersion !== 1) return null;
+			const normalized = normalizeReviewSettings(row.payload) as unknown as Record<string, unknown>;
+			return { row, deleted: false, hash: await hashPayload(normalized), time, iso, payload: normalized };
+		}
 		default: return null;
 	}
 }
@@ -187,7 +218,7 @@ export async function runSync(deps: SyncEngineDeps, options: SyncOptions): Promi
 	const conflicts: string[] = [];
 	const pushed: Record<string, number> = {};
 	let pushedTotal = 0;
-	const applied = { chats: 0, settings: false, graph: 0, conversations: 0 };
+	const applied = { chats: 0, settings: false, graph: 0, conversations: 0, reviewItems: 0, reviewSettings: false };
 	const chatConflicts = new Set<string>();
 	let vaultRecord: SyncRecordRow | null = null;
 
@@ -362,6 +393,140 @@ export async function runSync(deps: SyncEngineDeps, options: SyncOptions): Promi
 					if (ok) applied.settings = true;
 					return ok;
 				});
+			}
+		}
+		await persist();
+	}
+
+	// ── 3b. Review queue items (shared.review_item, both ends LWW) ─────────
+	{
+		const collection = SYNC_COLLECTION.reviewItem;
+		// Corrupt-recovery: forget the old snapshots once so the cloud queue is
+		// re-pulled instead of tombstoned by a freshly recovered empty file.
+		const resetPending = (await deps.local.reviewResetPending?.()) === true;
+		if (resetPending) meta.records[collection] = {};
+		const table = meta.records[collection] ?? (meta.records[collection] = {});
+		const remoteMap = remoteMaps[collection]!;
+		const summaries = await deps.local.listReviewItems();
+		const byId = new Map(summaries.map(summary => [summary.id, summary]));
+		const ids = new Set<string>([...byId.keys(), ...Object.keys(table), ...remoteMap.keys()]);
+		const queue: PushEntry[] = [];
+		const applyReviewItem = async (id: string, remote: RemoteEntry, baseUpdatedAt: string | null): Promise<boolean> => {
+			const result = await deps.local.applyReviewItems([{
+				id,
+				payload: remote.deleted ? null : remote.payload,
+				deleted: remote.deleted,
+				clientUpdatedAt: remote.iso,
+				baseUpdatedAt,
+			}]);
+			return result[0]?.applied === true;
+		};
+		for (const id of [...ids].sort()) {
+			const summary = byId.get(id);
+			const snapshot = snapshotState(table[id]);
+			const remote = remoteMap.get(id) ?? null;
+			if (!summary && !snapshot && !remote) { delete table[id]; continue; }
+			const localTime = summary ? epochMs(summary.updatedAt) : null;
+			const localState = computeLocalState(summary && localTime !== null ? { hash: summary.hash, time: localTime } : null, snapshot, nowMs);
+			const remoteState = remoteStateOf(remote);
+			const action = decideMerge(localState, remoteState, snapshot);
+			if (action === "none") {
+				const next = settledMeta(localState, remoteState, snapshot);
+				if (next) table[id] = next; else delete table[id];
+				continue;
+			}
+			if (action === "apply-remote" && remote) {
+				const ok = await applyReviewItem(id, remote, summary?.updatedAt ?? null);
+				if (ok) { table[id] = metaOfRemote(remote); applied.reviewItems++; }
+				else conflicts.push(`${collection}:${id}`);
+				continue;
+			}
+			if (action === "push" && localState) {
+				let payload: unknown = null;
+				let hash = localState.hash ?? DELETED_HASH;
+				if (!localState.deleted) {
+					const item = await deps.local.readReviewItem(id);
+					if (!item) { conflicts.push(`${collection}:${id}`); continue; }
+					const itemHash = await hashPayload(item);
+					if (itemHash !== localState.hash) { conflicts.push(`${collection}:${id}`); continue; }
+					payload = item;
+					hash = itemHash;
+				}
+				const pushed = { time: localState.time, hash, deleted: localState.deleted };
+				queue.push({
+					record: { collection, record_id: id, payload: localState.deleted ? null : payload, deleted: localState.deleted, client_updated_at: new Date(pushed.time).toISOString() },
+					pushed,
+					id,
+					base: { updatedAt: summary?.updatedAt ?? null },
+				});
+			}
+		}
+		await pushAndResolve(collection, queue, async (entry, remote) => {
+			const ok = await applyReviewItem(entry.id, remote, entry.base.updatedAt ?? null);
+			if (ok) applied.reviewItems++;
+			return ok;
+		});
+		await persist();
+		if (resetPending) await deps.local.ackReviewReset?.();
+	}
+
+	// ── 3c. Review settings (shared.review_settings, settings-class) ───────
+	{
+		const collection = SYNC_COLLECTION.reviewSettings;
+		const table = meta.records[collection] ?? (meta.records[collection] = {});
+		const remoteMap = remoteMaps[collection]!;
+		const localSettings = await deps.local.readReviewSettings();
+		const id = "settings";
+		const snapshot = snapshotState(table[id]);
+		const remote = remoteMap.get(id) ?? null;
+		const remoteState = remoteStateOf(remote);
+		const hasLocal = localSettings.exists && localSettings.payload !== null && localSettings.hash !== null;
+		const applyRemoteSettings = async (remoteEntry: RemoteEntry, baseSavedAt: number): Promise<boolean> => {
+			if (remoteEntry.deleted || !isPlainObject(remoteEntry.payload)) return false;
+			const result = await deps.local.applyReviewSettings({ payload: remoteEntry.payload, clientUpdatedAt: remoteEntry.iso, baseSavedAt });
+			return result.applied === true;
+		};
+		if (remote?.deleted) {
+			// Review settings are never deleted: a remote tombstone is ignored
+			// and never overwrites local settings. With no local record there
+			// is nothing to protect — remember the tombstone snapshot only.
+			if (!hasLocal) table[id] = metaOfRemote(remote);
+		} else if (!hasLocal) {
+			// Never explicitly saved locally → pull only, never push.
+			if (remote) {
+				const ok = await applyRemoteSettings(remote, 0);
+				if (ok) { table[id] = metaOfRemote(remote); applied.reviewSettings = true; }
+				else conflicts.push(`${collection}:${id}`);
+			} else {
+				delete table[id];
+			}
+		} else {
+			const localTime = epochMs(localSettings.updatedAt) ?? 0;
+			if (localTime <= 0) {
+				conflicts.push(`${collection}:${id}`);
+			} else {
+				const localState = computeLocalState({ hash: localSettings.hash!, time: localTime }, snapshot, nowMs);
+				const action = decideMerge(localState, remoteState, snapshot);
+				if (action === "none") {
+					const next = settledMeta(localState, remoteState, snapshot);
+					if (next) table[id] = next; else delete table[id];
+				} else if (action === "apply-remote" && remote) {
+					const ok = await applyRemoteSettings(remote, localTime);
+					if (ok) { table[id] = metaOfRemote(remote); applied.reviewSettings = true; }
+					else conflicts.push(`${collection}:${id}`);
+				} else if (action === "push" && localState && !localState.deleted) {
+					const pushed = { time: localState.time, hash: localSettings.hash!, deleted: false };
+					await pushAndResolve(collection, [{
+						record: { collection, record_id: id, payload: localSettings.payload, deleted: false, client_updated_at: new Date(pushed.time).toISOString() },
+						pushed,
+						id,
+						base: { savedAt: localTime },
+					}], async (entry, remoteEntry) => {
+						const ok = await applyRemoteSettings(remoteEntry, entry.base.savedAt ?? 0);
+						if (ok) applied.reviewSettings = true;
+						return ok;
+					});
+				}
 			}
 		}
 		await persist();

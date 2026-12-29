@@ -1,12 +1,14 @@
 # LearnHarness 非官方二创版 桌面（Windows/Web）账号与云同步 — 实现与安全说明
 
-> 对应任务：task-17（desktop-account）。契约以 `docs/account-sync-architecture.md` 与 `supabase/schema.sql` 为准；用户建项目与 SQL 步骤见 `docs/account-sync-setup.md`。本文只描述桌面/Web 客户端的实现、配置、测试与安全边界。  
-> 更新：2026-12-27。真实 Supabase 项目 E2E 待 lead 提供 URL + anon/publishable key 后执行（见 §12）。
+> 对应任务：task-17（desktop-account）；2026-12-29 增补复习/出题设置同步（桌面 0.10.0）。契约以 `docs/account-sync-architecture.md` 与 `supabase/schema.sql` 为准；用户建项目与 SQL 步骤见 `docs/account-sync-setup.md`。本文只描述桌面/Web 客户端的实现、配置、测试与安全边界。
+>
+> 更新：2026-12-27；2026-12-29 增补 `shared.review_item` / `shared.review_settings` 同步（无需 SQL 迁移）并记录真实 E2E（§12）。真实 Supabase 项目 E2E 已于 2026-12-28 执行（§12.1），复习同步 E2E 于 2026-12-29 完成（§12.2）。
 
 ## 1. 一句话概览
 
 - **本地优先、可选账号**：不登录时功能与数据完全照旧；登录后在本机 Next 服务（渲染进程）里执行「拉取全量 → 逐记录合并 → 推送」同步，直连 Supabase Auth/REST，不经过自建后端。
 - **同步范围**：`desktop.chat`（会话原样 + tombstone）、`desktop.settings`（脱敏 + 设备字段保留）、`desktop.graph`（`data/graph` UTF-8 文本，排除 `sources.json`）、`shared.conversation`（桌面 → canonical 只读 Markdown，含历史回溯）、`account.secrets`（端到端加密 API Key 信封，独立同步口令）。
+- **复习与出题同步（2026-12-29 增补）**：`shared.review_item`（`desktop:graph:*` / `android:note:*`，记录级 LWW；删除为 tombstone + 本机 `suppressedIds`）与 `shared.review_settings`（`settings` 单记录；只有显式保存过 `savedAt>0`（即 `settingsSavedAt>0`）才上传；远端 tombstone 忽略；`overrides` 整体 LWW）。复用现有 `sync_records` / `push_sync_records` / RLS，**无需 SQL 迁移**；登录合并、新设备恢复与换号清空已接入。
 - **账号隔离**：本机数据绑定最近一次登录的账号（`data/.account-sync.json` 的 `userId`）；换号必须显式确认并清除旧账号本机数据；引擎在上传前再次校验绑定，绝不把旧账号数据上传到新账号。
 - **E2E Vault**：PBKDF2-HMAC-SHA256 600000 + AES-256-GCM + 固定 AAD `learnharness-api-keys-v1`，与 Android 字节兼容；同一口令生命周期保留 salt、每次写回换新 IV；换口令/重设才换 salt；云端只存密文；口令/派生 key/明文不离开本机（见 §8）。
 - **会话令牌**：Electron 里由主进程 `safeStorage`（Windows DPAPI）加密写入 `userData/account-session.bin`；浏览器/Web 回退 `localStorage`（文档与 UI 均说明风险）。
@@ -32,7 +34,7 @@
 | `lib/account/auth-manager.ts` | 会话恢复/刷新/单飞 refresh/401 重试一次/资料更新/退出 |
 | `lib/account/session-storage.ts` | safeStorage 桥、localStorage、memory 适配器 |
 | `lib/account/cloud.ts` | 已认证云门面：分批 ≤200、401 刷新重试、vault 读写 |
-| `lib/account/sync-engine.ts` | 同步引擎（chats/settings/graph/canonical） |
+| `lib/account/sync-engine.ts` | 同步引擎（chats/settings/review item/review settings/graph/canonical） |
 | `lib/account/retry.ts` | 有界重试（network/5xx/429，尊重 Retry-After） |
 | `lib/account/local-client.ts` | 渲染进程调用 `/api/account/*` 的本地桥客户端 |
 
@@ -40,7 +42,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `lib/account/local-store.ts` | 真实磁盘适配器：chats/settings/graph/auth.json/元数据/清号；乐观并发 base 校验；事件通知 |
+| `lib/account/local-store.ts` | 真实磁盘适配器：chats/settings/graph/review（`data/review/state.json`）/auth.json/元数据/清号；乐观并发 base 校验；事件通知 |
 | `lib/account/server-context.ts` | 路由辅助（`LH_DATA_DIR`/`LH_AUTH_FILE` 的 paths、JSON 响应/错误/体积限制） |
 | `app/api/account/config/route.ts` | 返回服务端解析到的公共配置（渲染端 fallback；拒绝的 key 不回显） |
 | `app/api/account/sync-state/route.ts` | 读/写 `data/.account-sync.json`（含绑定与本地摘要）；损坏报错而非视为未绑定 |
@@ -56,7 +58,7 @@ Electron 与 UI：
 | --- | --- |
 | `electron/account-store.cjs` | 主进程 `safeStorage` 加密会话文件 + `lh:account-storage:*` IPC（仅受信窗口主帧/同源） |
 | `electron/main.cjs` / `preload.cjs` | 最小接线：require/注册 4 个 IPC handler、`window.lh.accountStorage`；**未触碰品牌块** |
-| `components/account/account-provider.tsx` | 运行期 owner：恢复会话、绑定/合并/切号判定、自动同步（45s/focus/online/SSE/设置保存）、vault 状态、云端会话缓存 |
+| `components/account/account-provider.tsx` | 运行期 owner：恢复会话、绑定/合并/切号判定、自动同步（45s/focus/online/SSE/设置保存/复习变更）、vault 状态、云端会话缓存、复习同步事件 |
 | `components/account/account-context.tsx` | 可序列化状态/动作类型、`initialAccountState`、`noopAccountActions`（测试用） |
 | `components/account/account-section.tsx` | 「账号与同步」设置分区全部 UI |
 | `components/account/cloud-conversations.tsx` | 只读云端会话列表 + 阅读页（PassiveMarkdown，防原始 HTML/图片） |
@@ -72,7 +74,21 @@ Electron 与 UI：
 
 测试：`tests/account-*.test.ts(x)`（11 个文件，见 §11）、`tests/fixtures/account-vault-vectors.json`。
 
-**未修改**：README、品牌资产、语音逻辑、`docs/account-sync-architecture.md`、`docs/account-sync-setup.md`、`supabase/*`、`package.json`（未新增依赖：使用原生 `fetch` + WebCrypto）。
+**复习同步增补（2026-12-29）涉及的文件**：
+
+| 文件 | 作用 |
+| --- | --- |
+| `lib/account/types.ts` | `SYNC_COLLECTION` 增加 `shared.review_item` / `shared.review_settings`；ReviewItem/ReviewSettings 本地桥类型 |
+| `lib/account/sync-engine.ts` | 拉取归一化；3b 复习条目 LWW 与推送、3c 复习设置（`savedAt` 门槛、远端 tombstone 忽略）；损坏恢复 `reviewResetPending` |
+| `lib/account/local-store.ts` | 读取/应用 `data/review/state.json`；远端 tombstone → 删除条目 + `suppressedIds` + 清会话映射；复习设置 adopt 与 base 校验；清号删除 `review/` |
+| `app/api/account/local/review-items/route.ts` + `apply/route.ts`、`review-settings/route.ts`、`review-reset/route.ts` | 渲染进程 ↔ 本地复习文件桥 |
+| `components/account/account-provider.tsx` | `lh:review-changed` 去抖同步（1.5s）；应用远端复习数据后派发 `lh:review-synced`；清号后刷新复习 UI；合并摘要计数 |
+| `components/account/account-section.tsx` | 合并/换号摘要列出复习条目与已保存设置；同步结果与隐私说明 |
+| `components/review/review-provider.tsx` | 监听 `lh:review-synced` 重取状态并重排提醒；本机变更由复习 API/Provider 派发 `lh:review-changed` |
+| `src/store/review.ts`、`src/core/review.ts` | `data/review/state.json`（条目/设置/`settingsSavedAt`/`suppressedIds`/sessions）；`updatedAt` 与 `settingsSavedAt` 单调；损坏备份恢复 `syncReset`；`readReviewStateStrict` 以 `local_io` 阻塞同步；ReviewItem/ReviewSettings 校验与规范化 |
+| `tests/review-*.test.ts(x)`、`tests/desktop-review.test.ts`、`tests/fixtures/review-fsrs-vectors.json` | 复习核心/存储/API/提示注入/提醒/同步/账号 UI/Electron 与 FSRS 共享向量 |
+
+**task-17 时未修改**：README、品牌资产、语音逻辑、`docs/account-sync-architecture.md`、`docs/account-sync-setup.md`、`supabase/*`、`package.json`（未新增依赖：使用原生 `fetch` + WebCrypto）。**2026-12-29 复习增补后**：`lib/account/{types,sync-engine,local-store}.ts`、account UI、`README.md`、`docs/account-sync-architecture.md` 与本文已更新；`supabase/*` 与 `schema.sql` 未改（无需迁移）。
 
 ## 3. Supabase 配置（构建期嵌入，打包后无需终端 env）
 
@@ -116,6 +132,7 @@ Electron 与 UI：
 - `/api/account/**` 自动受现有 `proxy.ts` → `src/server/desktop-access.ts` 保护（Electron 主进程自动注入 `x-learnharness-desktop`；浏览器/dev 走 Host + 同源规则），渲染端无需手工加 secret。
 - 所有会改本机数据/元数据的操作在 Provider 里经过**同一个 promise 队列**串行执行；同步有单飞保护，自动触发（登录后、SSE `chats-changed`/`record-changed`/`turn-settled`/`sources-changed` 去抖 2.5s、设置保存、窗口聚焦、恢复联网、每 45s 且窗口可见）会合并为「本次完成后再跑一轮」。
 - 本地应用远端变更后会发出既有事件：chat → `chats-changed`/`record-changed`；graph → `sources-changed`；设置应用后客户端 `notifySettingsSaved("general")`，并在「账号与同步」显示「已应用云端设置 → 重新加载」提示（不打断进行中的对话/回合）。
+- 复习同步（增补）：复习 API/ReviewProvider 写入 `data/review/state.json` 后派发 `lh:review-changed`，AccountProvider 去抖 1.5s 触发同步；`SyncEngine` 在 `desktop.settings` 之后、`desktop.graph` 之前合并 `shared.review_item`（3b）与 `shared.review_settings`（3c）。应用远端复习数据后派发 `lh:review-synced`，ReviewProvider 刷新状态并重排提醒（不再派发 `lh:review-changed`，避免循环）。
 - 渲染端读本地数据、加密与解密都在本机完成；口令与明文 API Key 不经过 Supabase，也不经过本地服务端路由的请求体（只有解密后的「合并结果」会在 `POST /api/account/local/secrets` 里发给本机 Node 进程写 auth.json；Windows 桌面本机服务视为可信边界；远程 Web 见 §9）。
 
 ## 5. 同步数据范围与脱敏
@@ -126,6 +143,8 @@ Electron 与 UI：
 | `desktop.settings` | `data/settings.json` 经 `sanitizeSettingsForSync` | **仅当本机 settings.json 存在**（用户保存过/已应用过远端） | 不 tombstone | 见下 |
 | `desktop.graph` | `data/graph/**` 递归的 UTF-8 文本文件 | 本机存在即候选 | 文件消失 → tombstone | `client_updated_at` = mtime；`payload={content}` |
 | `shared.conversation` | 由本机会话生成 `desktop:<chatId>` canonical | 有本机会话即回溯生成/更新 | 会话删除 → canonical tombstone | 只读；同账号跨端列表读取全部平台 |
+| `shared.review_item` | `data/review/state.json` 的 `items`（ReviewItem v1） | 本机存在即候选（自动收录/手动加入的条目；首次登录随合并上传） | 本机条目被移除 → tombstone（`payload:null`）；同时记 `suppressedIds` | `client_updated_at = item.updatedAt`；采用远端 tombstone 后删除本地条目、suppress、清会话映射 |
+| `shared.review_settings` | `state.json` 的 `settings`（仅 `settingsSavedAt>0`） | 仅当本机显式保存过 | 不 tombstone；远端 tombstone 忽略 | `client_updated_at = settingsSavedAt`；整条 LWW（`overrides` 整体替换） |
 | `account.secrets` | auth.json 中 API-Key 形状条目（经 vault 加密） | 仅设置了口令且已解锁（或刚设置）时 | 不 tombstone | 仅由 vault 控制器处理，见 §8 |
 
 **`desktop.settings` 脱敏**（`lib/account/settings-sync.ts`）：
@@ -139,6 +158,13 @@ Electron 与 UI：
 
 **`desktop.graph` 收录**：`nodes.jsonl`、`chains.jsonl`、`sessions.jsonl`、`coverage.jsonl`、`format.json`、`render-settings.json`、`positions.json`、`source-organization.json`、其它子目录 UTF-8 文本。**排除**（不上传、不拉取、不因它产生 tombstone，本机保留）：`sources.json`（含本机源文件绝对路径与路径 hash 的 `src_` id；由 sync-backend/lead 复核确认）、点文件、`.tmp-<uuid>` 原子写残留、`*.tmp/.temp/.part/.bak/.swp/.swo/.lock`/`*~`、二进制（含 NUL/非法 UTF-8/控制字符过多）、符号链接、>8 MiB 文件、路径含 `..`/绝对路径/反斜杠/Windows 非法字符或设备名（CON/NUL/COM1…）。应用远端路径时同样校验，且所有写入都限制在 `data/graph` 真实目录内（拒绝符号链接父级/目标）。
 
+**复习与出题设置同步（2026-12-29 增补）**：
+
+- `shared.review_item`：payload 为完整 ReviewItem v1（形状见 `docs/account-sync-architecture.md` §7.9；本地类型/校验在 `src/core/review.ts`），`client_updated_at = item.updatedAt`。本机更新严格单调；远端 payload 原样保存（hash 跨端稳定）；未知/高版本或畸形记录忽略（不覆盖、不 tombstone）。本机缺失且快照 live → tombstone；本地删除同时记 `suppressedIds` 并清对应会话映射；手动重新加入会清 suppress。远端 tombstone 采用后同样删除 + suppress + 清映射；仅首次见到的 tombstone 只记快照并 suppress，不回推。
+- `shared.review_settings`：payload 为 ReviewSettings v1（`quiz`/`review`/`overrides`），`client_updated_at = settingsSavedAt`。**只有显式保存过（`settingsSavedAt>0`）才推送**；未保存的本机默认值只拉取、不覆盖云端。`settingsSavedAt` 单调；应用远端设置后设为远端时间；整条 LWW（`overrides` 整体替换）。远端 tombstone 忽略：有本机已保存设置时保持本地、不覆盖、不回推；本机未保存时只记 tombstone 快照。
+- `suppressedIds`、`sessions` 映射、`reconcileInitialized`、`syncReset`、今日已发/稍后已通知标记、`review-device.json` 均为本机状态，不参与同步；`snoozeUntil` 在条目 payload 内，随条目同步。
+- 损坏恢复：`data/review/state.json` 损坏时先备份再保守恢复，恢复后的空队列带 `syncReset`，引擎先忘掉 `shared.review_item` 的旧快照再拉取（`reviewResetPending`），**不会把云端条目误推 tombstone**；文件存在但不可读时以 `local_io` 阻塞同步。首次登录合并摘要/确认列出本机复习条目与已保存设置；换号/清空会删除 `data/review/`（含 suppressed/sessions/settings），不会上传到新账号。
+
 ## 6. 同步算法（`lib/account/sync-engine.ts` + `lib/account/merge.ts`）
 
 元数据：`data/.account-sync.json`（0600，不上传，不参与同步）：
@@ -151,7 +177,9 @@ Electron 与 UI：
     "desktop.chat": { "<id>": { "clientUpdatedAt": "ISO UTC", "hash": "sha256 hex | deleted", "deleted": false } },
     "desktop.settings": { "settings": { … } },
     "desktop.graph": { "nodes.jsonl": { … } },
-    "shared.conversation": { "desktop:<id>": { … } }
+    "shared.conversation": { "desktop:<id>": { … } },
+    "shared.review_item": { "<itemId>": { "clientUpdatedAt": "ISO UTC", "hash": "sha256 hex | deleted", "deleted": false } },
+    "shared.review_settings": { "settings": { … } }
   },
   "vault": { "configured": true, "lastKeysHash": "…", "lastVaultNames": ["DEEPSEEK_API_KEY"], "lastEnvelopeHash": "…", "lastEnvelopeClientUpdatedAt": "ISO", "salt": "base64", "iterations": 600000 }
 }
@@ -160,21 +188,22 @@ Electron 与 UI：
 - `hash = sha256(stableStringify(payload))`（键序无关，Postgres `jsonb` 往返后仍一致）；graph 为 `sha256(content)`；tombstone 为常量 `"deleted"`。hash 只用于本机变更检测，不写云端。
 - 本机「有效状态」由「当前数据 + 上次同步快照」推出：
   - 当前 hash == 快照 hash 且快照为 live → **干净**：有效 `client_updated_at` 取快照时间（**文件 mtime 被远端应用刷新不会污染 LWW**）。
-  - hash 变化 → **脏**：时间取本机原始时间（chat.updatedAt / settings mtime / graph mtime）。
+  - hash 变化 → **脏**：时间取本机原始时间（chat.updatedAt / settings mtime / graph mtime / review item.updatedAt / review settings savedAt）。
   - 本机记录消失且快照为 live → **脏 tombstone**（时间 = 本次运行 now）；快照已是 deleted → **干净 tombstone**（保留原 tombstone 时间）。
   - 从未见过的远端记录（本机无、快照无）→ 只应用（新设备恢复）；本机无快照的本机记录 → 首次合并候选。
 - 决策表（`decideMerge`，与 architecture §8.2 一致）：远端缺失 → 推送（干净 tombstone 且远端行已不存在 → 不重复推）；本地缺失 + 远端存在 → 应用远端；双 tombstone → 无操作；tombstone vs live / 双 live 且内容不同 → 时间较新者胜，**时间戳相等时只有脏的本地一方胜出**（服务端 `>=` 接受来者覆盖）；本地干净而远端变化 → 应用远端；本地脏而远端未变 → 推送本地。
-- 每轮：读元数据 & 校验 `meta.userId === 当前登录 userId`（否则 `isolated_account`/`not_bound`，**不上传任何数据**）→ 拉取全部行（limit 500 + offset 循环，仅取 6 个集合，忽略未知集合 `android.*` 等）→ 依次合并 chats → settings → graph → canonical → 写回元数据；每阶段结束就持久化元数据（崩溃/断网后下一轮幂等续跑）。
-- **推送**：每集合分批 ≤200（服务端上限 500）；`push_sync_records` 返回本次输入键的当前行。返回行与推送内容「时间戳相同 + deleted 相同 + payload hash 相同」→ 接受并写快照；否则服务端保留了更新的远端行（并发写入）→ 同样应用该行到本机（chat/settings/graph），canonical 仅更新元数据。返回行缺失/畸形 → 记为冲突，不推进快照，下一轮重试。
-- **乐观并发**：应用远端时带上合并决定前读到的 base（chat 的 `updatedAt`；settings 的 payload hash；graph 的 content hash）。本机在同步途中被用户/回合修改 → base 不匹配 → 路由返回 `conflict`，不改文件、不推进元数据，下一轮自动重试（不会用旧远端覆盖新本机写入）。
+- 每轮：读元数据 & 校验 `meta.userId === 当前登录 userId`（否则 `isolated_account`/`not_bound`，**不上传任何数据**）→ 拉取全部行（limit 500 + offset 循环，仅取已识别集合：`desktop.chat`、`desktop.settings`、`desktop.graph`、`shared.conversation`、`shared.review_item`、`shared.review_settings`、`account.secrets`，共 7 个；忽略未知集合 `android.*` 等）→ 依次合并 chats → settings → **review item → review settings** → graph → canonical → 写回元数据；每阶段结束就持久化元数据（崩溃/断网后下一轮幂等续跑）。
+- **推送**：每集合分批 ≤200（服务端上限 500）；`push_sync_records` 返回本次输入键的当前行。返回行与推送内容「时间戳相同 + deleted 相同 + payload hash 相同」→ 接受并写快照；否则服务端保留了更新的远端行（并发写入）→ 同样应用该行到本机（chat/settings/graph/review item/review settings），canonical 仅更新元数据。返回行缺失/畸形 → 记为冲突，不推进快照，下一轮重试。
+- **乐观并发**：应用远端时带上合并决定前读到的 base（chat 的 `updatedAt`；settings 的 payload hash；graph 的 content hash；review item 的 `updatedAt`；review settings 的 `savedAt`）。本机在同步途中被用户/回合修改 → base 不匹配 → 路由返回 `conflict`，不改文件、不推进元数据，下一轮自动重试（不会用旧远端覆盖新本机写入）。
 - **重试**：拉取与每次推送使用 `withRetry`（默认 3 次，指数退避 500→1000ms，上限 4s；429 尊重 `Retry-After`，上限 60s）。401 → AuthManager 用 refresh token 刷新一次并重试一次；仍失败 → `session_expired`：清除会话与派生 key，保留本机数据/元数据，要求重新登录。网络/5xx → `offline`/`error` 状态 + 手动重试 + 自动下一轮。
 - **canonical**：见 §7。`desktop:<id>` 的 canonical 只在本机有该 chat 或本机曾同步过它（有快照）时参与合并；**只存在于云端、属于另一台电脑的 desktop 会话不会被本机 tombstone**（新设备只读取，不会误删别人的会话）。本机会话删除是权威：canonical 随 chat 一起 tombstone（若该 chat 本轮合并出现冲突则延后）。canonical 生成/上传不改变原生会话；同 `chat.updatedAt` 的 canonical 不重复读取会话内容（快照命中时跳过构建），首次登录/会话更新时才读取。
-- **自动同步触发**：登录/启动恢复后立即；本机变化（SSE 事件去抖 2.5s；`lh:settings-saved`）；窗口聚焦 1.2s；恢复联网 0.3s；每 45s（仅窗口可见且 `navigator.onLine !== false`）；「立即同步」手动。进行中再次触发 → 合并为完成后再跑一轮（`pending`）。
+- **复习阶段（增补）**：3b `shared.review_item` 用 `updatedAt` 做 LWW、`baseUpdatedAt` 做乐观校验；远端 payload 原样保存；tombstone/suppress/损坏恢复见 §5。3c `shared.review_settings` 用 `settingsSavedAt` 做 LWW、`baseSavedAt` 做乐观校验；`savedAt=0` 只拉不推；远端 tombstone 忽略；`overrides` 整体替换。
+- **自动同步触发**：登录/启动恢复后立即；本机变化（SSE 事件去抖 2.5s；`lh:settings-saved`；**复习本地变更 `lh:review-changed` 去抖 1.5s**）；窗口聚焦 1.2s；恢复联网 0.3s；每 45s（仅窗口可见且 `navigator.onLine !== false`）；「立即同步」手动。进行中再次触发 → 合并为完成后再跑一轮（`pending`）。
 - **settings 重载提示**：应用了远端设置的一轮会在 UI 显示「已应用云端设置 → 重新加载」；不自动刷新页面，避免打断正在进行的会话/输入。
 - **冲突提示**：每轮结果带 `conflicts` 数量；若有记录本轮未能应用/推送（例如同步途中本机又被修改、或远端会话版本高于本应用），「账号与同步」显示警告「本次同步有部分记录未能应用…将在下次同步时重试」，本机数据与未推进的元数据保留，下一轮幂等重试（不会用旧数据覆盖新数据）。
-- **清号**（换账号确认后）：`chats/`、`graph/`（含 `sources.json`）、`jobs/`、`prompts/`、`themes/`、`debug/`、`settings.json`、`auth.json`、`data/.account-sync.json` 全部删除，再重建空的 chats/graph 目录；下载的语音模型（`data/dictation/models`）是设备缓存，保留。之后写入新账号绑定再拉取云端；新账号绝不会看到旧账号本机数据。
+- **清号**（换账号确认后）：`chats/`、`graph/`（含 `sources.json`）、`jobs/`、`prompts/`、`themes/`、`debug/`、**`review/`（`data/review/state.json`，含 suppressed/sessions/settings）**、`settings.json`、`auth.json`、`data/.account-sync.json` 全部删除，再重建空的 chats/graph 目录；下载的语音模型（`data/dictation/models`）是设备缓存，保留。之后写入新账号绑定再拉取云端；新账号绝不会看到旧账号本机数据。
 
-**已知取舍**：同步是渲染进程驱动，应用未运行时不会后台同步（再次启动/登录后自动补齐）；canonical 每轮只对变化会话重算；graph 是整文件 LWW（同一文件的并发离线编辑按 mtime 较新者胜）；设置按整记录 LWW（`customProvider` 等整段随较新记录走）；「远端更新 + 本地干净」时应用远端（不按时间比较）；服务端无 DELETE，只发 tombstone。
+**已知取舍**：同步是渲染进程驱动，应用未运行时不会后台同步（再次启动/登录后自动补齐）；canonical 每轮只对变化会话重算；graph 是整文件 LWW（同一文件的并发离线编辑按 mtime 较新者胜）；设置按整记录 LWW（`customProvider` 等整段随较新记录走）；复习条目为记录级 LWW（历史随条目，极端并行可能丢失败者的一次历史），复习设置为整条 LWW（`overrides` 整体替换）；「远端更新 + 本地干净」时应用远端（不按时间比较）；服务端无 DELETE，只发 tombstone。
 
 ## 7. 跨平台 canonical 只读对话（`lib/account/canonical.ts`）
 
@@ -219,17 +248,18 @@ Electron 与 UI：
 - 渲染端直接与 Supabase 通信（HTTPS）；本地服务只接触本机数据。登录密码只发给 Supabase Auth；同步口令、派生 key、明文 API Key 只在渲染进程内存/本机文件中；Supabase 只收到 vault 信封密文与普通同步载荷。
 - 会话令牌：主进程 `safeStorage`（DPAPI）加密后写 `userData/account-session.bin`（0600 原子写），渲染端只经 `window.lh.accountStorage` 四个窄 IPC（`available/get/set/clear`）读写整段 JSON；仅受信窗口主帧且同源可调用；不记录 token。`safeStorage` 不可用/解密失败 → 视为未登录并告知渲染端（浏览器回退 localStorage，UI 明示「浏览器模式」）。
 - 日志/崩溃：账号代码不 console.log 载荷、token、口令、API Key；错误只带稳定错误码与（内部）简短英文 detail；`/api/account/*` 错误只返回 `{error:code}`，不回显输入。
-- 本机元数据、binding、hash 在 `data/.account-sync.json`（0600）；auth.json 0600；本机服务端视为可信边界（本机其他进程/恶意软件不在防护范围；OS 账户安全与磁盘加密由用户负责）。
+- 本机元数据、binding、hash 在 `data/.account-sync.json`（0600）；auth.json 0600；复习状态 `data/review/state.json` 仅含条目/设置/本机 suppress 等（无凭据）；本机服务端视为可信边界（本机其他进程/恶意软件不在防护范围；OS 账户安全与磁盘加密由用户负责）。
 
 **Web 部署**
 
-- 同一份代码可在浏览器运行：会话存 `localStorage`（`qingxue:account-session:v1`）；`/api/account/*` 仍由同源/Host 规则保护，但**没有 Electron 的 per-launch secret**。若页面由**远程服务器**托管，该服务器可以篡改页面代码，从而在解锁期间看到口令与明文 Key（即使加密本身在浏览器完成）；普通同步数据（会话/设置/图谱/canonical）本机本来就以明文存于该服务器/浏览器，由部署者负责访问控制。UI 与文档明确：**端到端 API Key 同步面向 Windows 桌面版与 Android App**；远程 Web 部署时请自行评估或避免在远端 Web 输入同步口令。部署在用户本机的 Web 模式（localhost）与桌面安全边界大致相同（本机服务可信）。
+- 同一份代码可在浏览器运行：会话存 `localStorage`（`qingxue:account-session:v1`）；`/api/account/*` 仍由同源/Host 规则保护，但**没有 Electron 的 per-launch secret**。若页面由**远程服务器**托管，该服务器可以篡改页面代码，从而在解锁期间看到口令与明文 Key（即使加密本身在浏览器完成）；普通同步数据（会话/设置/图谱/canonical/复习条目与设置）本机本来就以明文存于该服务器/浏览器，由部署者负责访问控制。UI 与文档明确：**端到端 API Key 同步面向 Windows 桌面版与 Android App**；远程 Web 部署时请自行评估或避免在远端 Web 输入同步口令。部署在用户本机的 Web 模式（localhost）与桌面安全边界大致相同（本机服务可信）。
 - Supabase 项目所有者/管理员可在控制台看到云端明文普通数据与 vault 密文，但无口令不能解出 API Key；RLS 保证账号间隔离；publishable key 公开。`service_role`/数据库密码只有项目所有者持有，不进入应用、不写入日志或仓库。
 
 **隐私/数据最小化**
 
-- 上传：会话原样（含完整对话/卡片/计划等）、脱敏 settings、graph 文本快照（不含本地来源路径）、canonical 只读副本、vault 密文、账号昵称/邮箱、同步元数据行。
-- 不上传：auth.json 明文/OAuth、同步口令/派生 key、本机绝对路径（`sources.json`、`agent.fileAccess`、`agent.prompts`、绑定 nonce）、`data/prompts`、`data/themes`、jobs/debug 日志、语音模型、`sideChats` 到 canonical、图片 base64 到 canonical、模型 reasoning/工具私有参数到 canonical。
+- 上传：会话原样（含完整对话/卡片/计划等）、脱敏 settings、graph 文本快照（不含本地来源路径）、canonical 只读副本、复习条目（知识点标题/内容、FSRS 状态、复习历史）与复习/出题设置（默认与知识点覆盖）、vault 密文、账号昵称/邮箱、同步元数据行。
+- 不上传：auth.json 明文/OAuth、同步口令/派生 key、本机绝对路径（`sources.json`、`agent.fileAccess`、`agent.prompts`、绑定 nonce）、`data/prompts`、`data/themes`、jobs/debug 日志、语音模型、`sideChats` 到 canonical、图片 base64 到 canonical、模型 reasoning/工具私有参数到 canonical、本机提醒标记（今日已发/稍后已通知）、`suppressedIds`/复习会话映射、`review-device.json`（关闭到托盘/开机自启）。
+- 隐私提示：复习系统通知在本机显示知识点标题与到期摘要，可能出现在系统通知中心；共享屏幕/截图时注意。复习 payload 不含 API Key，API Key 仍只走 E2E Vault。
 
 ## 10. 账号绑定、首次登录与换号
 
@@ -258,6 +288,8 @@ Electron 与 UI：
 | `tests/account-routes.test.ts` | 真实路由 + 真实磁盘（临时 LH_DATA_DIR/LH_AUTH_FILE）：config 未配置→env 配置→service_role 拒绝不回显；sync-state GET/PUT/坏形状/损坏；clear-local；chats/settings/graph/secrets 的 GET/POST/坏 body/冲突/排除路径 |
 | `tests/account-ui.test.tsx` | 各状态英文 SSR（断言无中文字符）+ 中文 SSR：加载/未配置/登录错误/确认邮箱/会话过期/合并确认/换号确认/已登录（资料、同步、vault 各状态、隐私与存储说明、离线/失败/待处理/已应用设置/切号重载提示/持久化告警）；云端会话列表/空/加载/错误；阅读页（角色、来源、只读、空会话、中英）；校验与全部错误码双语；linkedom 交互（切注册页、空表单校验、错误清除、确认按钮动作） |
 | `tests/account-electron-store.test.ts` | 主进程 store：加密落盘（文件不含明文 token）/读写/清空/坏载荷拒绝/不可解密视为未登录/safeStorage 不可用不崩/仅受信窗口主帧同源可调所有通道 |
+| `tests/review-sync.test.ts` | 复习同步：`savedAt` 门槛、LWW/tombstone/suppress、不复活、远端 settings tombstone 忽略、损坏恢复不 tombstone 云端 |
+| `tests/review-account-ui.test.tsx`、`tests/review-ui.test.tsx`、`tests/review-reminder.test.ts`、`tests/desktop-review.test.ts` 等 | 复习账号 UI/同步结果、复习页/日历/自评、提醒调度、Electron 托盘/通知/关闭到托盘/IPC（完整清单见 `docs/review-and-quiz.md` §6） |
 
 运行（PowerShell；`NODE_ENV=test` 让 i18n 默认英文）：
 
@@ -266,7 +298,9 @@ $env:NODE_ENV = "test"
 npx tsx --test tests/account-auth.test.ts tests/account-canonical.test.ts tests/account-local-store.test.ts tests/account-merge.test.ts tests/account-routes.test.ts tests/account-sync.test.ts tests/account-ui.test.tsx tests/account-vault-controller.test.ts tests/account-vault.test.ts tests/account-electron-store.test.ts
 ```
 
-本次结果：**145 项全部通过**（含新增「远端 settings tombstone 不删本机/不自动回推」）。既有相关测试（`settings-dialog-interaction`、`settings-signal`、`chat-dev-render`、`page-surface-integration`）52 项通过；`node scripts/check-i18n.mjs` 通过（词典 2586 条，全部静态 key 有中文）；对新增/修改文件 `eslint` 无错误；`npx tsc --noEmit` 无错误；`npm run build`（含 `next build` 类型检查）成功，`/api/account/*` 8 条路由全部生成。
+task-17 时结果（2026-12-27）：**145 项全部通过**（含新增「远端 settings tombstone 不删本机/不自动回推」）。既有相关测试（`settings-dialog-interaction`、`settings-signal`、`chat-dev-render`、`page-surface-integration`）52 项通过；`node scripts/check-i18n.mjs` 通过（词典 2586 条，全部静态 key 有中文）；对新增/修改文件 `eslint` 无错误；`npx tsc --noEmit` 无错误；`npm run build`（含 `next build` 类型检查）成功，`/api/account/*` 8 条路由全部生成。
+
+2026-12-29 复习增补结果：`npx tsc --noEmit` 通过；`npm run i18n:check` 通过（2779 entries / 1883 static keys）；复习相关套件合计 **233/233**；FSRS-6 核心 53 项通过；account 相关批量 **251** 项通过；chat/prompt 批量 **103** 项通过；Electron 相关 **87 pass / 5 skip**（Electron 代理另报 dev shell 25/25、packaged 12/12，根代理未复跑）；`npm run build`、server build/smoke、`electron-builder` 成功。**完整 `npm test` 未全绿**：最近全量 8011 tests / 7805 pass / 179 fail；仓库基线 `.tests-full2.log`（12-27）为 7604 tests / 7420 pass / 160 fail；失败集中在 antigravity / ACP / remote model catalog / plugin / network / provider-routing 等环境或既有问题。详见 `docs/review-and-quiz.md` §8。以上数字仅表示对应定向套件/构建结果，不代表全量通过。
 
 为新增的 `account` 设置分区与 `accountStorage` 预加载桥，同步更新了既有测试期望（`bae1351`）：`tests/chatgpt-connection-ui.test.tsx`（导航 ids 增加 `account`，位于 `general` 与 `core-plugins` 之间）、`tests/desktop-platform.test.ts` 与 `tests/file-path-preload.test.ts`（`window.lh` 键列表增加 `accountStorage`）；顺带把 `desktop-platform` 的 `/fixture/server-data` 断言改为 `path.resolve(...)`，修复 Windows 上 host 路径语义导致的既有失败（POSIX 结果不变）。三文件 **82 项通过**。`tests/plugin-*`、`tests/settings-*` 等既有测试按上文 313 项通过。
 
@@ -289,6 +323,7 @@ npx tsx --test tests/account-auth.test.ts tests/account-canonical.test.ts tests/
 9. **云端会话只读**：Windows 会话出现在「云端会话」标「电脑」，Android 会话标「手机」；列表/详情只读、Markdown 正常、不泄露未作答答案（结合 Android 侧 fixture）；两端互不修改原生会话。
 10. **Electron 安全存储**：登录后确认 `%APPDATA%\Qingxue\account-session.bin` 存在且非明文 token；重启应用保持登录（或接近过期自动刷新）；删除该文件/DPAPI 不可用场景表现为需重新登录而非崩溃。
 11. **构建产物**：最终打包后含真实 URL/key（or 公共配置嵌入）且无 `service_role`/数据库密码；`supabase/tests/e2e-real.mjs` 由 sync-backend 执行（注册 A/B、RLS/LWW 隔离），结果回填 architecture 文档。
+12. **复习同步（2026-12-29 增补）**：登录合并摘要列出本机复习条目与已保存设置；云端出现 `shared.review_item` / `shared.review_settings`；Android 加入/评分/删除后桌面同步更新；`shared.review_item` 达到 live 后 suppressed 清空；确认未重新执行 SQL。详见 §12.2 与 `docs/review-and-quiz.md` §8。
 
 ### 12.1 真实执行结果（2026-12-28）
 
@@ -309,10 +344,27 @@ npx tsx --test tests/account-auth.test.ts tests/account-canonical.test.ts tests/
 - **修复后复验（新账号 C，避开账号 A 云端的旧 tombstone）**：桌面 profile C 登录合并 → 9 条记录（desktop.chat 1、desktop.graph 6、desktop.settings 1、shared.conversation 1）；重装修复版 debug APK 并清空/seed 安卓后登录 C、选「合并并同步」→ **上传 5 条 · 采用远端 1 条 · 删除 0 条 · 云端会话 2 条**。云端共 **14 条、0 条 tombstone**：`desktop:chat_my5whz5i_613548f6` 内容与时间戳保持不变；`android:session-and-e2e-1` alive；`android.session/note/settings` 正常。再次手动同步与强杀重启后自动同步均为「上传 0 条 · 删除 0 条 · 云端会话 2 条」，云端仍 0 tombstone。桌面端再次同步后「云端会话」显示 **2 个会话**；安卓「云端会话（2）」列出「安卓设备上的傅里叶变换课（手机）」与「我想理解傅里叶变换（电脑）」，桌面端也能打开安卓来源的只读会话并正确渲染题卡作答/解析。两端均明确标注只读、无输入框。
 - 未覆盖：A/B 账号切换/隔离的真实 UI 走查、离线/401 真机场景、Vault 重设口令/换 salt 的真机流程、实体真机/真机 Keystore、真实 DeepSeek 云端 ASR（无测试 Key）；这些由自动化测试覆盖但未做真实端到端。首轮账号 A 云端残留的错误 `desktop:*` tombstone 不影响其他账号；其测试账号在 Dashboard 清理即可。
 
+### 12.2 复习/出题设置真实 E2E（2026-12-29）
+
+环境：Windows 打包版 + 隔离 profile D + 本地 mock OpenAI 兼容自定义服务商（`127.0.0.1:8788`）；账号 D（`qx-review-7c41d2@example.com`）登录真实 Supabase 项目；Android 16 模拟器上修复后的 Android 构建，同一账号 D。**模型为 mock，不是真实模型**；本轮验证请求/提示注入、UI 与同步流程，不验证真实模型遵循度。
+
+- **自动收录/登录合并**：知识图谱的 5 个命题自动入队并分散到期；登录 D 时首次合并提示列出 **5 个复习条目**。随后云端可见 `desktop.graph` 6、`desktop.settings` 1、`shared.review_item` 5、`shared.review_settings` 1；Android 加入后 `shared.review_item` 增至 7。
+- **出题注入**：复习会话首条提示词实际包含「本次出题配置（App 生成…）」块与「共 2 题；极限的 ε-δ 定义 需要 2 题、难度自适应」；请求实际发送到 mock 服务商。
+- **复习/自评/同步**：mock 出题 → 作答 → conclude → 答对 1 题，会话内复习条显示已答 1/2；自评对话框预选「记得」，四档下次日期预览为 12/30、12/30、12/31、1/6；确认后 `dueDay=2026-12-31`、`reps=1`、`stability=2.3065`、`difficulty=2.11810397`、`state=2`，历史为 `rating=3`、`questionCount=1`、`correctCount=1`（含 `dueBefore`/`dueAfter`），并同步到云端。Android 拉取后显示已完成；Android 对 `n_derivative` 的自评（`due=2026-12-31`、`reps=1`）又被桌面拉取，跨端双向成功；7 条 live 后桌面同步清空针对 Android 条目的 `suppressedIds`。
+- **跨端竞态（Android 端，非桌面缺陷）**：Android 冷启动 `requestOpenReview → refreshReview` 在加载前用空 notes 误删条目并推 tombstone；桌面曾按 LWW 拉取到这些 tombstone 并把对应 `android:note:*` 记入 `suppressedIds`。Android 修复并重新加入后，桌面拉取到 7 条 live 并清空 suppressed。**表述：跨端测试发现并修复的 Android 端竞态，桌面按 LWW 同步到恢复后的 7 条。**
+- **提醒/托盘（打包版）**：在 UI 保存提醒时间 10:26 并同步；用 Win32 `WM_CLOSE`（不是 renderer `window.close()`）关闭主窗口后进程存活、窗口隐藏；再次启动第二实例恢复窗口；跨过提醒时间后重启，`main.log` 出现 `notification shown: kind=digest`，localStorage `lh.review.daily-notified=2026-12-29`，下次提醒/日历显示正常。打包版实测的是「错过时刻后的启动补发」；隐藏到托盘时精确时刻触发由 Electron 代理的隐藏计时器/通知测试覆盖，根代理未单独在打包版复验。`window.close()` 会直接退出，未用于关闭到托盘验证。
+- **其他交互与导出**：提醒关闭时不再发 snooze（F2 已修并测试）；图谱来源 canonical 合并（F3 已修）；稍后/明天/暂停/恢复/移除/单点覆盖等由 desktop-ui 浏览器验收（26 张截图）与单元测试覆盖，根代理未逐一在打包版复验；自评/开始复习对话框在打包版实测；`.ics` 导出由单元测试覆盖，根代理未单独走浏览器下载。
+- **mock 限制**：桌面首条复习会话曾在 provider 尚未绑定正确时创建，后修复 custom auth binding 并真实发送/注入验证；实际评分使用 mock 题，真实模型抽样遵循度未做。
+- **测试数据**：测试账号 D（`qx-review-7c41d2@example.com`）与旧 A/B/C 的云端测试数据待人工清理（文档不记录密码）。
+- 测试/构建总结果、完整 `npm test` 未全绿与基线对比见 `docs/review-and-quiz.md` §8；复习全部限制见同文 §7/§8.6。
+
 ## 13. 已知限制 / 未决项
 
-- **真实 Supabase E2E 已执行**（§12.1，2026-12-28）：后端契约、桌面注册/合并/Vault/新设备恢复、安卓登录合并/Vault 解锁、双端只读会话均已真实走通；仍**未**在真实环境验证的项目见 §12.1 末段（DeepSeek 真 Key/真机等）。
-- **Android 侧 canonical/信封互操作**：桌面按 lead/sync-backend 契约实现并给出共享向量夹具；最终需 android-lead 用同一 fixture 验证（尤其 canonical 的 `id` 必须等于 `record_id`，以及 salt 复用/新 IV 规则）。
+- **真实 Supabase E2E 已执行**（§12.1，2026-12-28；复习同步见 §12.2，2026-12-29）：后端契约、桌面注册/合并/Vault/新设备恢复、安卓登录合并/Vault 解锁、双端只读会话均已真实走通；复习条目/设置在真实账号 D 上完成桌面打包版 ↔ Android 模拟器双向同步。仍**未**在真实环境验证的项目见 §12.1 末段（换号 UI、离线/401、Vault 重设、DeepSeek 真 Key/真机等）与 §12.2（mock 模型等）。
+- **复习同步（2026-12-29 增补）**：`shared.review_item` 为记录级 LWW，历史随条目同步，两端同时离线编辑同一知识点可能丢失败者的一次历史；`shared.review_settings` 为整条 LWW（`overrides` 整体替换）；云端 tombstone 沿用现有语义保留（不物理删除）；`suppressedIds`、sessions 映射、本机提醒标记与 `review-device.json` 不参与同步。Flashcards 仍是独立队列，不并入、不同步/合并。
+- **复习验证范围**：本轮 E2E 使用 mock 模型与隔离 profile D，真实模型遵循度未抽样；仅验证 Windows 打包版（macOS/Linux 未构建）；打包版仅复验启动补发与部分对话框，隐藏到托盘的精确时刻通知、其余交互、`.ics` 下载由 Electron 代理或单元/UI 测试覆盖。**完整 `npm test` 未全绿**，数字/基线见 `docs/review-and-quiz.md` §8.2。
+- **测试数据清理**：测试账号 D（`qx-review-7c41d2@example.com`）与旧 A/B/C 的云端测试数据待人工清理；文档不记录密码。
+- **Android 侧 canonical/信封互操作**：桌面按 lead/sync-backend 契约实现并给出共享向量夹具；2026-12-28 真实环境已验证双端只读会话与 Android Vault 解锁（§12.1），2026-12-29 验证复习条目/设置双向同步（§12.2）。共享向量仍作为双端回归契约（Android 单测与文档由 Android 仓库维护）。
 - **同步只在应用运行时进行**（渲染进程驱动；无后台服务/Service Worker 同步）；未运行时另一设备的变更在下次启动/登录/手动同步时合并。
 - **设置整记录 LWW**：`desktop.settings` 是整份 delta 记录，两台设备同时改不同 settings 段时较新记录整体胜出（不按段合并）；设备字段/未知本机段始终保留。
 - **graph 整文件 LWW**：同一文件并发离线编辑按 mtime；不合并 JSONL 内容。`sources.json` 不同步导致换机后需重新关联本机来源文件（设计如此）。
@@ -324,7 +376,7 @@ npx tsx --test tests/account-auth.test.ts tests/account-canonical.test.ts tests/
 - 未新增依赖（未使用 `@supabase/supabase-js`）；REST 契约按文档直连，若未来 Supabase 网关对 `Authorization: Bearer sb_publishable_…` 有额外要求，以真实 E2E 为准（当前按 BRIEF §2.1 同时带 `apikey` 与 Authorization）。
 - 星标/昵称长度限制：注册/资料昵称 1–60 字符；密码由 Supabase 规则（≥6 字符）；同步口令≥8（仅设置/修改/重设时要求，解锁接受旧短口令）。
 
-## 14. 给 README 的片段（lead 可自行取用；本任务未改 README）
+## 14. 给 README 的片段（早期草稿；最终以仓库根 `README.md` 为准）
 
 ```md
 ### 账号与云同步（可选）
@@ -333,6 +385,7 @@ LearnHarness 非官方二创版支持使用你自己的 Supabase 项目在多台
 
 - 在「设置 → 账号与同步」或侧栏底部账号入口注册/登录（邮箱 + 密码 + 昵称）。
 - 同步内容：会话（含题卡/计划/作答）、非敏感设置、知识图谱文本快照（不含本机来源路径），以及跨端只读「云端会话」。本机文件路径、自定义提示词覆盖、OAuth 凭据和登录密码不会上传。
+- 复习条目（知识点、FSRS 状态与复习历史）和出题/复习设置（含知识点单独覆盖）也会随账号同步；复用现有 `sync_records`，无需 SQL 迁移。桌面复习与提醒见 `docs/review-and-quiz.md`。
 - API Key 使用独立的「同步口令」做端到端加密（PBKDF2-HMAC-SHA256 600000 + AES-256-GCM，与安卓字节兼容）；云端只存密文。忘记口令只影响 API Key，可在这台仍有 Key 的设备上重设。未解锁时其他数据照常同步。
 - 登录后首次合并本机数据会先询问；切换账号会先清除旧账号本机数据，绝不会把旧账号数据上传到新账号。
 - 构建时需要嵌入 Supabase Project URL 与 anon/publishable key（不要使用 service_role 或数据库密码）：见 `docs/account-sync-desktop.md` 与 `docs/account-sync-setup.md`。
@@ -347,10 +400,14 @@ LearnHarness 非官方二创版支持使用你自己的 Supabase 项目在多台
 | 登录提示「Email is not confirmed」 | Supabase 项目未关闭 Confirm email；按 `docs/account-sync-setup.md` 关闭后重试 |
 | 「此设备已保存另一个账号的本机数据」 | 换号保护；确认清除（旧数据不上传）或取消登录保留原账号 |
 | 同步失败 `isolated_account`/`not_bound` | `data/.account-sync.json` 绑定与当前登录不一致/缺失（可能被手工改/删）；退出后重新登录并确认合并/清除；不要手工把 `userId` 改成别的账号 |
-| 同步失败 `local_io` | 元数据损坏/权限/磁盘；检查 `data/.account-sync.json`、`settings.json`、`auth.json` 是否可读写；程序不会把损坏当作未绑定 |
+| 同步失败 `local_io` | 元数据/复习状态损坏、权限或磁盘；检查 `data/.account-sync.json`、`settings.json`、`auth.json`、`data/review/state.json` 是否可读写；程序不会把损坏当作未绑定或“全部条目已删除” |
 | 「云端密钥库格式不受支持」 | 云端 vault 为更新版本/损坏；升级应用；不要删除/覆盖该记录（保留供更新版本解密） |
 | 解锁提示口令错误 | 确认不是登录密码（同步口令独立）；确认其他设备未改口令（saltChanged）；错口令不会改动任何数据 |
 | 同步一直转/离线 | 检查网络与 Supabase 项目状态；429/5xx 自动退避重试；可在「账号与同步」点「立即同步」；`offline` 时下次联网/聚焦自动重试 |
 | 换机后「知识笔记来源」缺失 | 预期：`sources.json` 不同步（含本机路径）；在新机器重新关联来源文件即可 |
 | 恢复后界面语言/外观未变 | 云端设置已应用但需重新加载；点击提示中的「重新加载」 |
+| 云端没有 `shared.review_settings` | 只有显式保存过出题/复习设置（`settingsSavedAt>0`）才上传；仅打开页面、使用默认值或只改本次会话设置不会上传。可到「复习与出题」保存后等待/手动同步 |
+| 另一台设备改的复习条目/设置未及时出现 | 同步无实时推送；等待 45 秒周期、让窗口聚焦或点「立即同步」；确认两端同一账号且本机绑定一致（`isolated_account` 时先按换号流程处理） |
+| 删除的复习条目又被加入，或删除后仍显示 | 自动收录不会重建本机已移除并记入 `suppressedIds` 的条目；手动重新加入会清除 suppress。跨端以较新 LWW 为准：另一端在删除后重新加入属正常“复活”，本机同步后接受 |
+| 复习设置被另一端改回 | `shared.review_settings` 整条 LWW（`overrides` 整体替换），“后保存且时间较新”者胜；设备时钟明显偏差会影响 LWW，先校准系统时间再重试 |
 | 真实项目 403 / 42501 | `supabase/schema.sql` 未执行或 RLS/权限不符；让项目所有者重新执行 schema 并核对 `docs/account-sync-setup.md` |

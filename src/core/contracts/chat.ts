@@ -10,6 +10,7 @@ import type { LhMessage, PracticeTargetAnnotation } from "../native-messages.ts"
 import type { Phase3 } from "../phases.ts";
 import type { PlanNodeStatus, PlanTree } from "./plan.ts";
 import type { EmissionStats } from "./graph.ts";
+import type { StudyConfig } from "../review.ts";
 
 // ─── Chat records (the session store's on-disk format) ───────────────────────
 
@@ -59,6 +60,10 @@ export interface ChatRecord {
 	extractions?: ExtractionRunUsage[];
 	/** Per-chat model/thinking overrides for the conversation agents. */
 	settings?: ChatSettings;
+	/** Frozen study configuration for this session's question counts/difficulty
+	 *  (SPEC §5.1). Absent on old sessions and plugin-kind sessions; resolved
+	 *  once at creation and never modified by PATCH. */
+	study?: StudyConfig;
 	/** Durable clarification threads. Each explanation and associated check
 	 * shares one thread. Every main request appends new raw exchanges across
 	 * all threads; already-recorded teacher history is never rewritten. */

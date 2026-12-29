@@ -1,6 +1,6 @@
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { isPluginSessionKindId, newGraphContextMessage, type ChatListItem, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, createBoundPluginSession, createChat, currentUiLocale, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
+import { compactionInFlight, createBoundPluginSession, createChat, currentUiLocale, isTurnRunning, listChats, readSettingsRecord, reconcileReviewAfterChat, resolveStudyForChat, stores, studyPicksFromGraphContext, titleFromPrompt } from "@/src/server";
 import { translate } from "@/lib/i18n/translate.ts";
 
 /** The session picker's list: record-derived summaries (phase, pending
@@ -21,7 +21,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
 	const locale = currentUiLocale();
-	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown } | null;
+	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown; studyOverrides?: unknown } | null;
 	if (body === null) return Response.json({ error: translate(locale, "Invalid JSON body") }, { status: 400 });
 	const title = typeof body.title === "string" ? body.title : "";
 	// Practice sessions (owner, 2026-10-04): kind "practice" marks the
@@ -78,6 +78,20 @@ export async function POST(req: Request) {
 			formatChainLine(c, Object.fromEntries(byId)),
 		);
 		stores.chatStore.saveMessages(chat.id, [newGraphContextMessage(picks, chainLines)]);
+	}
+	// STUDY CONFIG (review feature, SPEC §5.1): frozen at creation from the
+	// saved review settings + per-point overrides + this session's temporary
+	// studyOverrides. Learn and practice chats get one; plugin kinds do not.
+	// PATCH never modifies study. The reconcile after creation enrolls any
+	// newly learned knowledge points for review.
+	if (body.kind === undefined || body.kind === "teach" || body.kind === "practice") {
+		const study = resolveStudyForChat({
+			kind: body.kind === "practice" ? "practice" : "teach",
+			picks: studyPicksFromGraphContext(picks),
+			studyOverrides: body.studyOverrides,
+		});
+		stores.chatStore.saveStudy(chat.id, study);
+		reconcileReviewAfterChat();
 	}
 	return Response.json({ id: chat.id, title: chat.title });
 }

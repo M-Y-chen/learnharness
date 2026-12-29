@@ -126,6 +126,13 @@ function PendingChoicePanel() {
 		<ul className="mt-2 grid grid-cols-1 gap-0.5 text-[11px] text-muted-foreground">
 			<li>{t("Sessions: {n}", { n: choice.local.chats })}</li>
 			<li>{t("Graph files: {n}", { n: choice.local.graphFiles })}</li>
+			{choice.local.reviewItems > 0 && <li data-testid="account-local-review-items">{t("Review items: {n}", { n: choice.local.reviewItems })}</li>}
+			{choice.local.hasReviewSettings && <li data-testid="account-local-review-settings">{t("Saved review settings")}</li>}
+			{choice.local.reviewUnreadable && (
+				<li data-testid="account-local-review-unreadable" className="text-error">
+					{t("Review data on this device could not be read. It is kept untouched and will not be merged.")}
+				</li>
+			)}
 			{choice.local.hasSettings && <li>{t("Saved settings")}</li>}
 			{choice.local.hasSecrets && <li>{t("API keys on this device")}</li>}
 		</ul>
@@ -142,7 +149,7 @@ function PendingChoicePanel() {
 					{t("This device's local data belongs to {email}.", { email: choice.boundEmail ?? t("another account") })}
 				</p>
 				<p className="mt-2 text-xs text-muted-foreground">
-					{t("To sign in as {email}, the previous account's local data on this device must be cleared first: sessions, graph files, settings, API keys and sync state. Data already in the previous account's cloud is not affected, and the old local data will never be uploaded to the new account.", { email: choice.user.email })}
+					{t("To sign in as {email}, the previous account's local data on this device must be cleared first: sessions, graph files, settings, API keys, review items, review settings and sync state. Data already in the previous account's cloud is not affected, and the old local data will never be uploaded to the new account.", { email: choice.user.email })}
 				</p>
 				<div className="mt-3 flex flex-wrap items-center gap-2">
 					<Button type="button" variant="destructive" size="sm" disabled={busy} onClick={() => void actions.confirmPendingChoice("clear")} data-testid="account-choice-confirm">
@@ -181,7 +188,7 @@ function PendingChoicePanel() {
 				</Button>
 			</div>
 			<p className="mt-2 text-[11px] text-muted-foreground">
-				{t("Clearing deletes this device's sessions, graph files, settings and API keys before pulling the cloud copy. The cloud copy stays intact.")}
+				{t("Clearing deletes this device's sessions, graph files, settings, API keys, review items and review settings before pulling the cloud copy. The cloud copy stays intact.")}
 			</p>
 			{state.authError && (
 				<p role="alert" className="mt-2 text-xs text-error" data-testid="account-choice-error">{accountErrorText(t, state.authError)}</p>
@@ -365,7 +372,13 @@ function SyncCard() {
 						: t("Not synced yet");
 	const errorText = sync.errorCode ? accountErrorText(t, sync.errorCode) : null;
 	const result = sync.lastResult;
-	const hasResult = result !== null && (result.chatsPulled + result.chatsPushed + result.graphPulled + result.graphPushed + result.conversationsPushed) > 0;
+	// Sessions/graph/conversations keep the original summary line; review
+	// items + review settings get their own lines so an existing summary's
+	// wording stays unchanged when the review queue was not involved.
+	const legacyActivity = result !== null && (result.chatsPulled + result.chatsPushed + result.graphPulled + result.graphPushed + result.conversationsPushed) > 0;
+	const reviewItemsActivity = result !== null && (result.reviewItemsPulled + result.reviewItemsPushed) > 0;
+	const reviewActivity = result !== null && (reviewItemsActivity || result.reviewSettingsPulled);
+	const hasResult = legacyActivity || reviewActivity;
 
 	return (
 		<Card testid="account-sync">
@@ -397,14 +410,26 @@ function SyncCard() {
 			)}
 			{sync.pending && <p className="text-[11px] text-muted-foreground">{t("Another sync is queued and will run right after this one.")}</p>}
 			{hasResult && result && (
-				<p className="text-[11px] text-muted-foreground" data-testid="account-sync-result">
-					{t("Last sync: {chatsPulled} sessions pulled, {chatsPushed} pushed, {graphPulled} graph files pulled, {conversationsPushed} conversations uploaded.", {
-						chatsPulled: result.chatsPulled,
-						chatsPushed: result.chatsPushed,
-						graphPulled: result.graphPulled,
-						conversationsPushed: result.conversationsPushed,
-					})}
-				</p>
+				<div className="flex flex-col gap-0.5 text-[11px] text-muted-foreground" data-testid="account-sync-result">
+					{legacyActivity && (
+						<p>
+							{t("Last sync: {chatsPulled} sessions pulled, {chatsPushed} pushed, {graphPulled} graph files pulled, {conversationsPushed} conversations uploaded.", {
+								chatsPulled: result.chatsPulled,
+								chatsPushed: result.chatsPushed,
+								graphPulled: result.graphPulled,
+								conversationsPushed: result.conversationsPushed,
+							})}
+						</p>
+					)}
+					{reviewItemsActivity && (
+						<p data-testid="account-sync-result-review">
+							{t("Review items: {pulled} pulled, {pushed} pushed.", { pulled: result.reviewItemsPulled, pushed: result.reviewItemsPushed })}
+						</p>
+					)}
+					{result.reviewSettingsPulled && (
+						<p data-testid="account-sync-result-review-settings">{t("Review settings updated from the cloud.")}</p>
+					)}
+				</div>
 			)}
 			{result !== null && result.conflicts > 0 && (
 				<Notice tone="warning" testid="account-sync-conflicts">
@@ -428,7 +453,7 @@ function SyncCard() {
 				</Notice>
 			)}
 			<p className="text-[11px] text-muted-foreground">
-				{t("Synced: this device's sessions, non-sensitive settings (device paths and API keys excluded) and knowledge-graph text files (local source paths excluded). Settings changed on another device are reconciled per record; newer work wins.")}
+				{t("Synced: this device's sessions, non-sensitive settings (device paths and API keys excluded), knowledge-graph text files (local source paths excluded), and the review queue with quiz defaults and per-knowledge-point overrides. Settings changed on another device are reconciled per record; newer work wins.")}
 			</p>
 			<p className="text-[11px] text-muted-foreground">
 				{t("Automatic sync runs after sign-in, shortly after local changes, every 45 seconds while the window is visible, and when you click Sync now.")}
@@ -683,7 +708,7 @@ function SecurityNote() {
 				{t("Data and privacy")}
 			</h3>
 			<p className="mt-2 text-[11px] text-muted-foreground">
-				{t("What leaves this device: selected sessions, sanitized settings, knowledge-graph text files (local source paths excluded) and read-only cloud conversation copies. API keys are uploaded only as end-to-end encrypted ciphertext while the vault is unlocked. Local file paths, custom prompt overrides, OAuth credentials and your login password are never uploaded.")}
+				{t("What leaves this device: selected sessions, sanitized settings, knowledge-graph text files (local source paths excluded), the review queue (knowledge points, FSRS state, review history, quiz/review defaults and per-knowledge-point overrides) and read-only cloud conversation copies. API keys are uploaded only as end-to-end encrypted ciphertext while the vault is unlocked. Local file paths, custom prompt overrides, OAuth credentials, device-only reminder marks and your login password are never uploaded.")}
 			</p>
 			<p className="mt-1 text-[11px] text-muted-foreground" data-testid="account-storage-note">{storageNote}</p>
 			{state.persistFailed && (

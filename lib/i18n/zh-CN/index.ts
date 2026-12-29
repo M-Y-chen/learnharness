@@ -12,6 +12,7 @@ import electron from "./electron.json";
 import graph from "./graph.json";
 import plugins from "./plugins.json";
 import question from "./question.json";
+import review from "./review.json";
 import server from "./server.json";
 import settings from "./settings.json";
 import transcript from "./transcript.json";
@@ -27,6 +28,7 @@ const catalog: Record<string, string> = {
 	...graph,
 	...plugins,
 	...question,
+	...review,
 	...server,
 	...transcript,
 	...electron,

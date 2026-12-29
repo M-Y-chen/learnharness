@@ -39,6 +39,10 @@ export interface AccountSyncState {
 		graphPushed: number;
 		graphPulled: number;
 		conversationsPushed: number;
+		reviewItemsPushed: number;
+		reviewItemsPulled: number;
+		/** The last sync applied remote review settings (or review items). */
+		reviewSettingsPulled: boolean;
 		/** Records that could not be applied/pushed in that pass (retried next sync). */
 		conflicts: number;
 	} | null;

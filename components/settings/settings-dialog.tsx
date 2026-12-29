@@ -33,7 +33,7 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BotIcon, CloudIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BookOpenCheckIcon, BotIcon, CloudIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
@@ -69,6 +69,7 @@ import { useLocale, useT } from "@/lib/i18n/react.tsx";
 import { translateKnown } from "@/lib/i18n/translate.ts";
 import { AccountProvider } from "@/components/account/account-provider.tsx";
 import { AccountSection } from "@/components/account/account-section.tsx";
+import { StudyReviewSettings } from "@/components/review/study-review-settings.tsx";
 
 /** Owner (2026-09-20): hints earn their place — mechanics-explaining
  *  prose is out; only the keyboard note stays (storage location is a
@@ -80,6 +81,7 @@ const SECTIONS = [
 	{ id: "graph", label: "Graph", icon: WaypointsIcon },
 	{ id: "keyboard", label: "Keyboard", icon: KeyboardIcon, hint: "Stored on this device" },
 	{ id: "general", label: "General", icon: SettingsIcon },
+	{ id: "review", label: "Study & review", icon: BookOpenCheckIcon },
 	{ id: "account", label: "Account & sync", icon: CloudIcon },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"] | "plugins" | "core-plugins" | `plugin:${string}`;
@@ -492,7 +494,7 @@ export function SettingsDialogBody({
 					className="min-w-0 flex-1 overflow-y-auto"
 					data-testid="settings-content"
 				>
-					{error && !activePluginId && selected !== "plugins" && selected !== "core-plugins" && selected !== "account" && (
+					{error && !activePluginId && selected !== "plugins" && selected !== "core-plugins" && selected !== "account" && selected !== "review" && (
 						<p
 							role="alert"
 							className="m-4 rounded-sm border border-error/40 px-3 py-2 text-xs text-error"
@@ -502,6 +504,7 @@ export function SettingsDialogBody({
 						</p>
 					)}
 					{selected === "plugins" || selected === "core-plugins" ? <PluginsSection origin={selected === "core-plugins" ? "core" : "community"} onOpenSettings={pluginId => setActive(`plugin:${pluginId}`)} />
+						: selected === "review" ? <StudyReviewSettings />
 						: selected === "account" ? <AccountSection />
 						: activePlugin ? <PluginSettingsPage key={`${activePlugin.info.id}/${activePlugin.info.revision}`} plugin={activePlugin}
 							records={record ? record.records ?? {} : undefined} onRecordsChange={(next) => write("records", next)} />

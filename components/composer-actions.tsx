@@ -5,15 +5,18 @@ import { DumbbellIcon } from "lucide-react";
 import { useT } from "@/lib/i18n/react.tsx";
 
 /** Home and the draft share one wrapping action row. Picker controls lead;
- * setup is centered only when it is the sole action. */
-export function ComposerActions({ picker, setup }: { picker?: ReactNode; setup?: ReactNode }) {
-	if (!picker && !setup) return null;
+ * setup is centered only when it is the sole action. The optional `study`
+ * slot (this session's quiz settings) sits between them, so the setup CTA
+ * stays the last button and existing callers render exactly as before. */
+export function ComposerActions({ picker, study, setup }: { picker?: ReactNode; study?: ReactNode; setup?: ReactNode }) {
+	if (!picker && !study && !setup) return null;
 	return (
 		<div
 			data-testid="composer-actions"
-			className={`pointer-events-auto mb-2 flex flex-wrap items-center gap-2 ${picker ? "justify-start" : "justify-center"}`}
+			className={`pointer-events-auto mb-2 flex flex-wrap items-center gap-2 ${picker || study ? "justify-start" : "justify-center"}`}
 		>
 			{picker}
+			{study}
 			{setup}
 		</div>
 	);

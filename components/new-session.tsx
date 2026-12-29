@@ -22,6 +22,8 @@ import type { ChatKind, ChatSettings, GraphSnapshot, PluginSessionKindId, Plugin
 import { isPluginSessionKindId } from "@/src/core";
 import { graphPicksFor, sessionKindOf } from "@/components/session-kind-catalog";
 import { useKindCatalog } from "@/components/session-kind-icon";
+import { SessionStudyOverrides, buildStudyOverrides, type StudyKind, type StudyOverrideDraft } from "@/components/review/study-overrides";
+import type { StudyOverrides } from "@/src/core";
 import { useT } from "@/lib/i18n/react.tsx";
 
 /** The draft's pick set (owner round 10): the SAME shape the home pick
@@ -60,16 +62,23 @@ export async function startDraftSession(
 	/** Whether the picks ride the create: native practice always; a plugin
 	 *  kind only when it offers graph picks (graphPicksFor). */
 	graphPicks = mode === "practice",
+	/** This session's quiz overrides (SPEC §5.1); only native teach/practice
+	 *  sessions carry them — plugin kinds never do. */
+	studyOverrides?: StudyOverrides,
 ): Promise<string | null> {
 	const t = text.trim();
 	if (!t && !files.length) return null;
+	const nativeKind = !mode || mode === "practice";
+	const overridesField = nativeKind && studyOverrides && Object.keys(studyOverrides).length > 0 ? { studyOverrides } : {};
 	// THE PICKS RIDE THE CREATE (owner round 10): a practice draft seeded
 	// from the pick bar creates its session WITH the graph context — the
 	// same contract as the home screen's practice send (the marker with
 	// [id] name: statement lines, target validation's truth set).
 	// A practice-shaped plugin kind that records to the graph takes the same picks.
 	return starter.start(
-		mode ? { title: t, kind: mode, ...(graphPicks && picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}) } : { title: t },
+		mode
+			? { title: t, kind: mode, ...(graphPicks && picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}), ...overridesField }
+			: { title: t, ...overridesField },
 		fetchLike,
 		settingsIdentity,
 		files,
@@ -95,6 +104,8 @@ export function DraftShell({
 	onClearPicks,
 	overlay,
 	pluginKind,
+	/** This session's quiz-settings control (native teach/practice only). */
+	studyControls,
 	graphPicks = mode === "practice" && !pluginKind,
 }: {
 	busy: boolean;
@@ -128,6 +139,7 @@ export function DraftShell({
 	 *  the graph view (the overlay fills its column, never the sidebar).
 	 *  Passed as a node so the pick state stays in NewSession. */
 	overlay?: ReactNode;
+	studyControls?: ReactNode;
 }) {
 	const t = useT();
 	const controller = useOptionalInteractionLayers();
@@ -219,6 +231,7 @@ export function DraftShell({
 									picker={(picks.length > 0 || graphPicks) && (
 										<NodePickerControl count={picks.length} onOpen={onOpenPicker} onClear={onClearPicks} />
 									)}
+									study={studyControls}
 									setup={setupCta}
 								/>
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{t("Couldn’t open the session. Your message is still here. Try sending again.")}</p>}
@@ -322,6 +335,10 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 	};
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
+	// This session's quiz overrides (SPEC §1.1): only native teach/practice
+	// drafts carry them; plugin kinds never show the control.
+	const [studyDraft, setStudyDraft] = useState<StudyOverrideDraft>({});
+	const studyKind: StudyKind | null = mode === "teach" ? "teach" : mode === "practice" ? "practice" : null;
 	const openPicker = () => {
 		if (snapshot) {
 			setPickerOpen(true);
@@ -375,8 +392,9 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 		startingRef.current = start;
 		setBusy(true);
 		setStartError(false);
+		const studyOverrides = buildStudyOverrides(studyKind, picksRef.current.length > 0, studyDraft);
 		void startDraftSession(draft, fetch, mode === "practice" || pluginKindId ? (pluginKindId ?? "practice") : undefined, graphPicks ? picksRef.current : undefined,
-			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, graphPicks)
+			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, graphPicks, studyOverrides)
 			.then((target) => {
 				start.signal.throwIfAborted();
 				if (target) router.push(target);
@@ -387,7 +405,7 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 				setBusy(false);
 				if (!start.signal.aborted) setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode, pluginKindId, kindAvailable, graphPicks]);
+	}, [router, configured, zeroKeys, catalog, mode, pluginKindId, kindAvailable, graphPicks, studyKind, studyDraft]);
 
 	return (
 		<>
@@ -403,6 +421,15 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 				picks={picks}
 				onOpenPicker={openPicker}
 				onClearPicks={() => applyPicks([])}
+				studyControls={
+					<SessionStudyOverrides
+						kind={studyKind}
+						hasPicks={picks.length > 0}
+						value={studyDraft}
+						onChange={setStudyDraft}
+						disabled={busy}
+					/>
+				}
 				overlay={
 					// THE PICKER (owner round 10b): hosted INSIDE the content
 					// column — absolute inset-0 resolves to the column's relative

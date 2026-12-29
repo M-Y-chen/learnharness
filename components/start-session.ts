@@ -1,11 +1,15 @@
 import { clearOpeningPrompt, OPENING_PROMPT_FAILURE, stashOpeningPrompt } from "./opening-prompt";
 import { ClipboardImageDraft } from "./clipboard-images";
+import type { StudyOverrides } from "@/src/core";
 
 interface SessionCreation {
 	title: string;
 	/** practice, or a plugin session kind's full id (stage C). */
 	kind?: "practice" | `${string}:${string}`;
 	graphContext?: { propositions: readonly { id: string; name: string; statement: string }[] };
+	/** This session's quiz overrides (SPEC §5.1); resolved server-side into
+	 * ChatRecord.study. Omitted when the learner left everything on default. */
+	studyOverrides?: StudyOverrides;
 }
 
 /** Per source-composer instance. Retain a successful creation if storage

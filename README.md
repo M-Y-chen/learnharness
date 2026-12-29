@@ -53,10 +53,10 @@
 
 **官网**：<https://m-y-chen.github.io/>（产品介绍、界面预览、账号注册/登录与全部下载入口）。
 
-**Windows x64**：从 [Releases](https://github.com/M-Y-chen/learnharness/releases) 下载恢复品牌后的构建（当前：[v0.9.3-unofficial.1](https://github.com/M-Y-chen/learnharness/releases/tag/v0.9.3-unofficial.1)，发布标题 `LearnHarness 非官方二创版 v0.9.3-unofficial.1`）：
+**Windows x64**：从 [Releases](https://github.com/M-Y-chen/learnharness/releases) 下载当前构建（[v0.10.0-unofficial.1](https://github.com/M-Y-chen/learnharness/releases/tag/v0.10.0-unofficial.1)，发布标题 `LearnHarness 非官方二创版 v0.10.0-unofficial.1`）：
 
-- **安装包**：`LearnHarness-unofficial-0.9.3-x64-setup.exe`（182,372,158 字节，约 174 MB；SHA-256 `8F47DE3DBB8124DDB94519208012789FEF8B9E1C1F5ADF4FEB26DB47EC171A33`）。当前未签名，Windows 可能显示“未知发布者”或 SmartScreen 提示；安装后在开始菜单/桌面看到的是「LearnHarness 非官方二创版」，安装目录 `%LOCALAPPDATA%\Programs\qingxue`，卸载项显示「LearnHarness 非官方二创版 0.9.3」，EXE 文件名为 `Qingxue.exe`，EXE 的产品/版权信息显示 `LearnHarness 非官方二创版`（版权行含上游署名：Based on LearnHarness © Amos Blomqvist，AGPL-3.0）。
-- **便携版**：`LearnHarness-unofficial-0.9.3-win-x64-portable.zip`（239,499,556 字节，约 228 MB；SHA-256 `B3E0CF5CC2948330CE6B68938DFE36270FFA696F40785505FB75095B81AFAC81`），解压后运行 `Qingxue.exe`，无需安装。
+- **安装包**：`LearnHarness-unofficial-0.10.0-x64-setup.exe`（183,128,836 字节，约 174.65 MB；SHA-256 `765B13486A19C233CBAF79B1E55EF3074EFB619838616AE603288306832091B2`）。当前未签名，Windows 可能显示“未知发布者”或 SmartScreen 提示；安装后在开始菜单/桌面看到的是「LearnHarness 非官方二创版」，安装目录 `%LOCALAPPDATA%\Programs\qingxue`，卸载项显示「LearnHarness 非官方二创版 0.10.0」，EXE 文件名为 `Qingxue.exe`，EXE 的产品/版权信息显示 `LearnHarness 非官方二创版`（版权行含上游署名：Based on LearnHarness © Amos Blomqvist，AGPL-3.0）。
+- **便携版**：`LearnHarness-unofficial-0.10.0-win-x64-portable.zip`（239,631,429 字节，约 228.53 MB；SHA-256 `88EC31AA2A14EB56F35CA23C69907BBEA80F9957D1EFD7DDEFA36F372CFD22C0`），解压后运行 `Qingxue.exe`，无需安装。
 
 当前构建已嵌入真实 Supabase 项目的**公共**配置（Project URL + `sb_publishable_…`；见[账号与云同步](#账号与云同步可选)）。更早的 `v0.9.3-zh.1` 仍是旧命名（LearnHarness 中文版）安装包，仅保留供回退/参考；旧版数据不会自动迁移到本二创版（两者数据目录不同）。
 
@@ -68,6 +68,7 @@
 
 - **自适应教学**：先摸底定位理解边界 → 生成学习计划 → 分步讲解、随时追问 → 题卡检查理解 → 纠错后再继续。每一步都建立在你已经理解的内容上。
 - **题卡与练习**：单选、多选、简答；作答前不展示答案与解析，提交后给出判分/点评与参考要点；练习会话会变换题型与情境，直到知识能脱离提示被想起来。
+- **出题设置与 FSRS-6 复习提醒**：可调摸底、每步检查、每知识点与自由练习的题量和难度（全局默认、知识点单独覆盖、本次会话覆盖；摸底/检查只有本次与全局），在新建学习/练习会话与开始复习时生效；学过的知识点自动进入 FSRS-6 复习队列，复习页提供月历、到期/逾期任务、稍后/暂停，复习会话内提供自评与下次日期预览；支持每日到期摘要、系统托盘与通知、开机自启和 `.ics` 导出。桌面复习会话复用练习的开放题（不是选择题卡），Flashcards 保持独立。详见 [出题设置与 FSRS-6 复习提醒](docs/review-and-quiz.md)。
 - **知识图谱**：把学到的内容沉淀为命题与推理链，记录来源会话；后续教学和练习可以直接使用，也可以导入自己的笔记。
 - **文件与可视化**：桌面端可附加 PDF、图片或其他文件（保持原位置读取）；支持研究、可视化、交互演示、PDF 截图标注等。
 - **语音输入**：默认本地 `SenseVoice`（中文友好，支持中/英/粤/日/韩），由本地 Silero VAD 自动分段并做起音补偿；也支持本地 `Parakeet`、可选云端 DeepSeek（复用 `DEEPSEEK_API_KEY`，按录音时长计费，单次 ≤120 秒）以及 Deepgram/OpenAI/Groq/自定义转写。本地语音在显式下载模型后于本机运行；DeepSeek 云端需用户显式选择，不会成为默认引擎。详见 [SenseVoice 模型说明](docs/sensevoice-model.md)、[DeepSeek 云端语音说明](docs/deepseek-asr.md) 与 [Parakeet 模型说明](docs/parakeet-model.md)。
@@ -78,11 +79,15 @@
 
 ### 账号与云同步（可选）
 
-账号与云同步面向「自己与少数朋友」：**本地优先**，不登录时本地功能与数据完全照旧；登录后在本机执行同步，直连 Supabase 项目（Auth + REST），不经过自建后端。可同步桌面会话、非敏感设置、知识图谱文本快照、跨端只读「云端会话」，以及用独立「同步口令」端到端加密的 API Key（云端仅存密文）。客户端只使用 Project URL 与 anon/publishable key，**绝不使用 service_role / secret key**。换账号必须显式确认，绝不把上一账号的数据上传到新账号；桌面会话令牌在 Electron 中用系统安全存储加密（Web 回退 localStorage，风险见文档）。
+账号与云同步面向「自己与少数朋友」：**本地优先**，不登录时本地功能与数据完全照旧；登录后在本机执行同步，直连 Supabase 项目（Auth + REST），不经过自建后端。可同步桌面会话、非敏感设置、知识图谱文本快照、跨端只读「云端会话」、复习条目与出题/复习设置（含知识点单独覆盖），以及用独立「同步口令」端到端加密的 API Key（云端仅存密文）。客户端只使用 Project URL 与 anon/publishable key，**绝不使用 service_role / secret key**。换账号必须显式确认，绝不把上一账号的数据上传到新账号；桌面会话令牌在 Electron 中用系统安全存储加密（Web 回退 localStorage，风险见文档）。
+
+复习条目与设置复用现有 `sync_records` / `push_sync_records` 与 RLS，**无需重新执行 SQL 或数据库迁移**；桌面与 Android 两端均可读写：复习条目按记录级 LWW 合并、删除用 tombstone，出题/复习设置仅在显式保存过时上传（不产生 tombstone）；账号切换/清空本机数据会一并清除本机复习数据。
 
 **当前发布的 Windows 构建**已内置本二创版发布者的 Supabase 公共配置（URL + publishable key，随客户端公开；数据由 RLS 保护），安装后可直接注册试用；也可按下方文档使用自己的 Supabase 项目重新构建。该后端面向「自己与少数朋友」，不承诺可用性/容量/长期保留，**请勿存放敏感或必须长期保存的资料**。
 
 > **真实环境验证（2026-12-28）**：真实 Supabase 项目 + Windows 打包版 + Android 16 模拟器已走通注册/登录、首次合并、云端记录（`sources.json` 不上传）、换机恢复、错误/正确同步口令、Android Vault 解锁、双端只读云端会话互见；后端契约测试 48 项通过。首轮发现并修复了安卓误 tombstone 桌面 canonical 的问题。未在真实环境验证：真实 DeepSeek 云端 ASR（无测试 Key）、真机/真机 Keystore、A/B 换号隔离、离线/401、Vault 重设口令等（有自动化测试覆盖）。细节与测试账号清理见 [桌面账号实现说明](docs/account-sync-desktop.md) §12 与 Android 仓库文档。
+
+> **复习同步真实验证（2026-12-29）**：真实 Supabase 账号 + Windows 打包版 + Android 16 模拟器已走通 `shared.review_item` / `shared.review_settings` 双向同步（登录合并提示列出 5 个复习条目，云端 `shared.review_item` 最终恢复为 7 条 live；跨端测试发现并修复的是 Android 端冷启动竞态，桌面按 LWW 同步到恢复后的 7 条）。复习流程本轮使用本地 mock 模型，真实模型遵循度未抽样；完整桌面测试未全绿，本分支仅提供 Windows 构建。复习同步复用现有 `sync_records`，**无需 SQL 迁移**。细节与未验证项见 [出题设置与 FSRS-6 复习提醒](docs/review-and-quiz.md) §8 与 [桌面账号实现说明](docs/account-sync-desktop.md) §12.2。
 
 本期**未做**：邮箱验证（项目已关闭 Confirm email）、自助找回密码、修改密码、账号注销/删除；正式公开前应补齐。桌面 Web 部署的服务器可观察解锁期间的同步口令/明文 Key，端到端 API Key 同步建议使用 Windows 桌面版或安卓 App。
 
@@ -91,7 +96,7 @@
 
 ## 界面预览
 
-以下为本二创版 Windows 打包版在隔离测试配置中的实拍（深色主题；测试账号 `Qx Cross C` 与一次性测试数据，未调用真实 DeepSeek 云端 ASR）：
+以下为本二创版 Windows 打包版在隔离测试配置中的实拍（深色主题；测试账号 `Qx Cross C`、`Qx Review D` 与一次性测试数据，未调用真实 DeepSeek 云端 ASR；复习截图使用本地 mock 模型）：
 
 | 首页 · 知识图谱 | 教学会话（Markdown / LaTeX / 代码块） |
 | --- | --- |
@@ -100,6 +105,8 @@
 | <img src="docs/screenshots/desktop-settings-voice.png" width="420" alt="语音输入设置"> | <img src="docs/screenshots/desktop-cloud-list.png" width="420" alt="云端会话列表"> |
 | **云端会话只读详情（安卓来源的题卡作答）** | |
 | <img src="docs/screenshots/desktop-cloud-reader.png" width="420" alt="云端会话只读详情"> | |
+| **复习中心：FSRS-6 日历、时钟与提醒（v0.10.0 新增）** | |
+| <img src="docs/screenshots/desktop-review.png" width="420" alt="桌面端复习中心：到期与逾期任务、月历、实时时钟和提醒设置"> | |
 
 > 截图中的会话内容与知识图谱为公开测试/示例数据，账号为一次性测试账号；真实账号邮箱在 Android 截图中已裁切。Android 实拍见 Android 仓库 `docs/screenshots/`。
 
@@ -113,6 +120,7 @@
 ## 文档
 
 - [文档索引](docs/README.md) · [快速上手](docs/getting-started.md) · [架构](docs/architecture.md) · [快捷键](docs/keyboard.md) · [主题](docs/themes.md) · [桌面构建与发布](docs/desktop-release.md)
+- 出题与复习：[出题设置与 FSRS-6 复习提醒](docs/review-and-quiz.md)
 - 中文界面、安装包与共存说明：[中文版与本地化说明](docs/localization.md)
 - 语音模型：[SenseVoice + Silero VAD](docs/sensevoice-model.md) · [DeepSeek 云端语音（可选）](docs/deepseek-asr.md) · [Parakeet](docs/parakeet-model.md)
 - 高级缓存与成本：[上下文、缓存与成本](docs/compaction-accounting.md)

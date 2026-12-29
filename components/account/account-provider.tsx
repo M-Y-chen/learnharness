@@ -47,7 +47,19 @@ interface Runtime {
 }
 
 function hasLocalData(summary: LocalDataSummary): boolean {
-	return summary.chats > 0 || summary.graphFiles > 0 || summary.hasSettings || summary.hasSecrets;
+	return summary.chats > 0 || summary.graphFiles > 0 || summary.hasSettings || summary.hasSecrets
+		|| summary.reviewItems > 0 || summary.hasReviewSettings || summary.reviewUnreadable === true;
+}
+
+/** Browser event consumed by ReviewProvider: local review edits → debounced
+ *  sync; remote review apply / account wipe → refetch. `lh:review-changed` is
+ *  NEVER dispatched here from a sync, so refresh → sync → refresh loops cannot
+ *  form. */
+const REVIEW_SYNCED_EVENT = "lh:review-synced";
+
+function announceReviewSynced(): void {
+	if (typeof window === "undefined") return;
+	try { window.dispatchEvent(new CustomEvent(REVIEW_SYNCED_EVENT)); } catch { /* non-fatal */ }
 }
 
 /** Build the read-only cloud conversation list from pulled rows (all
@@ -105,7 +117,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 		const meta: SyncMeta = { version: 1, userId: user.id, email: user.email, boundAt: new Date().toISOString(), records: {} };
 		await runtime.local.writeMeta(meta);
 		boundRef.current = user.id;
-		const previous = stateRef.current.local ?? { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false };
+		const previous = stateRef.current.local ?? { chats: 0, graphFiles: 0, hasSettings: false, hasSecrets: false, reviewItems: 0, hasReviewSettings: false };
 		patch({ boundUserId: user.id, local: { ...previous, boundUserId: user.id, boundEmail: user.email } });
 	}
 
@@ -174,6 +186,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 						graphPushed: result.pushed[SYNC_COLLECTION.graph] ?? 0,
 						graphPulled: result.applied.graph,
 						conversationsPushed: result.pushed[SYNC_COLLECTION.conversation] ?? 0,
+						reviewItemsPushed: result.pushed[SYNC_COLLECTION.reviewItem] ?? 0,
+						reviewItemsPulled: result.applied.reviewItems,
+						reviewSettingsPulled: result.applied.reviewSettings,
 						conflicts: result.conflicts.length,
 					},
 				},
@@ -184,6 +199,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 			if (result.applied.settings) {
 				try { notifySettingsSaved("general"); } catch { /* non-fatal in tests/SSR */ }
 			}
+			// Sync applied remote review data (or adopted review settings):
+			// tell the ReviewProvider to refetch (~lh:review-synced). Never
+			// dispatch lh:review-changed here (that would reschedule a sync).
+			if (result.applied.reviewItems > 0 || result.applied.reviewSettings) announceReviewSynced();
 			await refreshVaultInternal(true);
 		} catch (error) {
 			const code = accountErrorCode(error);
@@ -348,6 +367,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 					await runtime.local.clearLocal();
 					await writeBinding(choice.user);
 					patch({ reloadRecommended: true });
+					// data/review/state.json is account-bound and was just wiped:
+					// refresh the review UI (empty queue / no stale session bar).
+					announceReviewSynced();
 				} else {
 					await writeBinding(choice.user);
 				}
@@ -529,8 +551,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 			if (typeof document === "undefined" || document.visibilityState === "visible") scheduleAutoSync(1200);
 		};
 		const onOnline = () => scheduleAutoSync(300);
+		// Local review edits (settings/items/rate/sessions) announce themselves
+		// with lh:review-changed; sync applies remote data with lh:review-synced
+		// (consumed by ReviewProvider, not here), so this listener cannot loop.
+		const onReviewChanged = () => scheduleAutoSync(1500);
 		window.addEventListener("focus", onFocus);
 		window.addEventListener("online", onOnline);
+		window.addEventListener("lh:review-changed", onReviewChanged);
 		const interval = setInterval(() => {
 			if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
 			if (typeof navigator !== "undefined" && navigator.onLine === false) return;
@@ -539,6 +566,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 		return () => {
 			window.removeEventListener("focus", onFocus);
 			window.removeEventListener("online", onOnline);
+			window.removeEventListener("lh:review-changed", onReviewChanged);
 			clearInterval(interval);
 			if (autoTimerRef.current) { clearTimeout(autoTimerRef.current); autoTimerRef.current = null; }
 		};

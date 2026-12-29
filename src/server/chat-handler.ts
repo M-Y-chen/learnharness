@@ -1009,6 +1009,10 @@ export async function handleChatInput(
 		// The session's kind (stage B): plugin kinds bring their phase prompts
 		// and native tool delta; every plugin contribution sees the exact id.
 		sessionKind: agentSessionKind(sessionKind),
+		// The session's frozen study config (SPEC §5.1/§5.2): resolved at
+		// creation and injected at the end of the system prompt by the agent
+		// layer (which never reads the store itself). Old sessions have none.
+		...(record.study ? { study: record.study } : {}),
 	};
 	// PRACTICE BRANCH (owner design, 2026-10-04): a practice-shaped
 	// session (native practice or a practice-shaped plugin kind) builds
