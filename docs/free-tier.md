@@ -40,6 +40,11 @@
 | Android 默认启用 | `domain/FreeTier.kt`、`ui/MainViewModel.kt`（仅 `savedAt==0` 且构建含 Supabase URL）；`ui/screens/{HomeScreen,SettingsScreen}.kt` 提示与隐私说明 |
 | 测试 | `tests/free-tier.test.ts`；Android `FreeTierTest`、`MainViewModelReviewTest` 新安装默认/已有设置不覆盖 |
 
+### 请求字段白名单（2026-12-30 起）
+
+- 代理只转发固定上游模型的 `messages`、`stream`、`max_tokens`（上限 4096）与白名单字段：`tools`、`tool_choice`、`temperature`、`top_p`、`stop`、`presence_penalty`、`frequency_penalty`、`response_format`、`parallel_tool_calls`、`seed`、**`thinking`**；客户端 `model` 一律忽略并映射到服务端上游模型。
+- `thinking` **仅在客户端显式提供时透传**；未提供时保持上游默认（GLM-4.5-Flash 默认开启思考），不改变既有客户端行为。Android 1.9.1-preview 起，免费体验的 AI 发现卡生成请求发送 `thinking: {"type":"disabled"}`，并配合提示词加固与 JSON 容错，避免 150 秒墙钟上限下只有思考、没有正文；普通免费对话仍用默认思考。部署为 `free-llm` v5。
+
 ### 启用规则（避免误覆盖）
 
 - **桌面**：`GET /api/models` 先调用 `ensureFreeTier("auto")`。仅当没有非自定义服务商 Key/订阅、没有非免费自定义端点时才自动启用；用户已有 BYOK/订阅/自定义端点完全不动。`POST /api/free-llm` 的 `enable` 可显式添加，但不会覆盖已有非免费自定义端点。已指向免费代理时幂等修复 keyless 绑定与缺失的模型槽。

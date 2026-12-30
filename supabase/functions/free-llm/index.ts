@@ -7,6 +7,8 @@
  *    代理按「设备 + IP + 全局」三层日限额保护发布者额度，默认 50 / 150 / 1000。
  *  - 不保存消息/提示词；只把设备 ID、IP 加盐 SHA-256 后写入限额计数表，并清理 7 天前计数。
  *  - 只暴露固定的上游模型；客户端给出的 model 一律忽略，请求字段白名单转发。
+ *  - 白名单包含 thinking：客户端显式提供时透传给上游（免费体验发现卡生成用它关闭 GLM 思考模式）；
+ *    未提供时保持上游默认，不改变普通对话行为。
  *  - 只支持 /v1/dev/<id>/models 与 /v1/dev/<id>/chat/completions，不提供任意 URL 代理。
  *  - 该函数以 --no-verify-jwt 部署；安全性依赖随机安装 ID + 日限额 + 全局预算，不当作机密接口。
  */
@@ -160,7 +162,7 @@ function upstreamBody(raw: Record<string, unknown>): Record<string, unknown> | n
   const rawMax = raw.max_tokens ?? raw.max_completion_tokens;
   const n = Number(rawMax);
   out.max_tokens = Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), MAX_OUTPUT_TOKENS) : MAX_OUTPUT_TOKENS;
-  for (const key of ["tools", "tool_choice", "temperature", "top_p", "stop", "presence_penalty", "frequency_penalty", "response_format", "parallel_tool_calls", "seed"]) {
+  for (const key of ["tools", "tool_choice", "temperature", "top_p", "stop", "presence_penalty", "frequency_penalty", "response_format", "parallel_tool_calls", "seed", "thinking"]) {
     if (raw[key] !== undefined) out[key] = raw[key];
   }
   if (Array.isArray(out.tools) && out.tools.length === 0) delete out.tools;
