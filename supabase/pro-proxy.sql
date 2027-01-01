@@ -1,7 +1,7 @@
--- LearnHarness「理阶 Pro」后端数据库部分（2026-12-29，契约 v1）
+-- LearnHarness「理阶 Pro」后端数据库部分（2026-12-29，契约 v1；2027-01-01 新增 ASR 语音次数）
 --
 -- 内容：pro_plans / pro_entitlements / pro_usage / pro_global_usage /
---       pro_redemption_codes / pro_access_tokens 六张表 + RLS + RPC。
+--       pro_redemption_codes / pro_access_tokens 六张表 + RLS + RPC（含 consume_pro_asr_quota）。
 -- 设计边界：
 --   * 全部表启用 RLS；只给 service_role 授权（Edge Function 使用）。anon / authenticated 无任何权限，
 --     客户端不直连这些表，只通过 pro-account / pro-llm 两个 Edge Function 访问。
@@ -15,7 +15,9 @@
 --   pro_usage.input_tokens     = 上游 usage.prompt_tokens（含缓存命中 + 未命中，用于输入额度）
 --   pro_usage.output_tokens    = 上游 usage.completion_tokens（含思考 reasoning_tokens）
 --   pro_usage.cached_tokens    = 上游 usage.prompt_cache_hit_tokens（仅展示，不重复计入额度）
---   pro_usage.requests         = 成功计费请求数（上游正常返回；被拒绝/上游失败不计）
+--   pro_usage.requests         = 已接受的 Pro 请求数（chat 正常返回/中断；ASR 通过校验并消耗语音次数后，
+--                                即使上游失败也计 1。鉴权失败/额度拒绝/无效请求不计）
+--   pro_usage.asr_requests     = 本周期已接受的 Pro 语音识别请求数（每 30 天上限由 Edge 传入，默认 300）
 --   pro_global_usage.month     = 北京时间 YYYY-MM
 
 -- ---------------------------------------------------------------------------
@@ -55,9 +57,27 @@ create table if not exists public.pro_usage (
   output_tokens bigint not null default 0 check (output_tokens >= 0),
   cached_tokens bigint not null default 0 check (cached_tokens >= 0),
   requests integer not null default 0 check (requests >= 0),
+  asr_requests integer not null default 0 constraint pro_usage_asr_requests_nonneg check (asr_requests >= 0),
   updated_at timestamptz not null default now(),
   primary key (user_id, period_started_at)
 );
+
+-- 已有项目增量迁移（2027-01-01）：补齐 asr_requests 列与命名检查约束；与 pro-asr-quota.sql 等价。
+alter table public.pro_usage add column if not exists asr_requests integer not null default 0;
+
+do $$
+begin
+  if not exists (
+    select 1
+      from pg_constraint
+     where conrelid = 'public.pro_usage'::regclass
+       and conname = 'pro_usage_asr_requests_nonneg'
+  ) then
+    alter table public.pro_usage
+      add constraint pro_usage_asr_requests_nonneg check (asr_requests >= 0);
+  end if;
+end
+$$;
 
 create table if not exists public.pro_global_usage (
   month text primary key check (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
@@ -395,6 +415,62 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- RPC：consume_pro_asr_quota(p_user, p_period_started_at, p_limit) —— 原子消耗 1 次语音识别
+--   先确保周期用量行存在，再对行加锁（select ... for update），仅当 asr_requests < p_limit 时 +1。
+--   成功：{"ok":true,"used":N,"limit":L,"remaining":L-N}
+--   用尽：{"ok":false,"used":N,"limit":L,"remaining":0}
+--   并发：同一 (user_id, period_started_at) 行锁串行化，配额不会被并发突破。
+--   不修改 tokens/requests；requests 由 record_pro_usage 单独 +1（ASR 已接受请求记 1 次）。
+-- ---------------------------------------------------------------------------
+
+create or replace function public.consume_pro_asr_quota(
+  p_user uuid,
+  p_period_started_at timestamptz,
+  p_limit integer
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_used integer;
+  v_limit integer := p_limit;
+begin
+  if p_user is null or p_period_started_at is null then
+    raise exception 'consume_pro_asr_quota: p_user and p_period_started_at are required' using errcode = '22023';
+  end if;
+  if p_limit is null or p_limit < 0 then
+    raise exception 'consume_pro_asr_quota: p_limit must be >= 0' using errcode = '22023';
+  end if;
+
+  insert into public.pro_usage (user_id, period_started_at, asr_requests)
+  values (p_user, p_period_started_at, 0)
+  on conflict (user_id, period_started_at) do nothing;
+
+  select asr_requests into v_used
+    from public.pro_usage
+   where user_id = p_user and period_started_at = p_period_started_at
+   for update;
+
+  if v_used < v_limit then
+    update public.pro_usage
+       set asr_requests = asr_requests + 1,
+           updated_at = now()
+     where user_id = p_user and period_started_at = p_period_started_at
+    returning asr_requests into v_used;
+    return jsonb_build_object(
+      'ok', true,
+      'used', v_used,
+      'limit', v_limit,
+      'remaining', greatest(0, v_limit - v_used)
+    );
+  end if;
+
+  return jsonb_build_object('ok', false, 'used', v_used, 'limit', v_limit, 'remaining', 0);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- RPC：issue_pro_token(p_user, p_token_hash) —— 插入令牌并只保留最新 10 个未撤销
 --   （旧 token 默认继续有效；第 11 个起自动撤销最旧的未撤销 token）
 -- ---------------------------------------------------------------------------
@@ -509,6 +585,9 @@ grant execute on function public.redeem_pro_code(uuid, text) to service_role;
 revoke all on function public.record_pro_usage(uuid, timestamptz, bigint, bigint, bigint, integer, text) from public, anon, authenticated;
 grant execute on function public.record_pro_usage(uuid, timestamptz, bigint, bigint, bigint, integer, text) to service_role;
 
+revoke all on function public.consume_pro_asr_quota(uuid, timestamptz, integer) from public, anon, authenticated;
+grant execute on function public.consume_pro_asr_quota(uuid, timestamptz, integer) to service_role;
+
 revoke all on function public.issue_pro_token(uuid, text) from public, anon, authenticated;
 grant execute on function public.issue_pro_token(uuid, text) to service_role;
 
@@ -520,13 +599,15 @@ grant execute on function public.get_pro_global_status(text) to service_role;
 
 comment on table public.pro_plans is 'Lijie Pro plan definitions (limits/price); service_role only';
 comment on table public.pro_entitlements is 'Lijie Pro per-user entitlement and 30-day rolling period';
-comment on table public.pro_usage is 'Lijie Pro per-user per-period token usage counters; input_tokens includes cached tokens';
+comment on table public.pro_usage is 'Lijie Pro per-user per-period usage counters; input_tokens includes cached tokens; asr_requests counts accepted ASR requests';
+comment on column public.pro_usage.asr_requests is 'Accepted Lijie Pro ASR requests in this entitlement period (0..PRO_ASR_PERIOD_LIMIT); service_role only';
 comment on table public.pro_global_usage is 'Lijie Pro publisher-wide monthly usage counters (Beijing month YYYY-MM)';
 comment on table public.pro_redemption_codes is 'Lijie Pro internal-beta redemption codes (single-use, normalized uppercase)';
 comment on table public.pro_access_tokens is 'Lijie Pro client access tokens; SHA-256 hex only, plaintext never stored';
 comment on function public.get_pro_status(uuid) is 'Lijie Pro status JSON for pro-account/pro-llm; service_role only';
 comment on function public.redeem_pro_code(uuid, text) is 'Atomically redeem a Lijie Pro code and start/extend entitlement; service_role only';
 comment on function public.record_pro_usage(uuid, timestamptz, bigint, bigint, bigint, integer, text) is 'Atomically add user+global usage counters; service_role only';
+comment on function public.consume_pro_asr_quota(uuid, timestamptz, integer) is 'Atomically consume one Lijie Pro ASR request for the period (row lock; limit enforced in SQL); service_role only';
 comment on function public.issue_pro_token(uuid, text) is 'Insert hashed Pro token and revoke oldest beyond 10 active; service_role only';
 comment on function public.authenticate_pro_token(text) is 'Resolve active Pro token hash and touch last_used_at; service_role only';
 comment on function public.get_pro_global_status(text) is 'Read monthly global Pro usage counters; service_role only';
